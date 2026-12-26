@@ -58,9 +58,11 @@ export class GameRenderer {
     this.mmCanvas = minimapCanvas;
     this.mmCtx = minimapCanvas.getContext('2d');
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.scale = 1;
+    this.scaleX = 1;
+    this.scaleY = 1;
     this.offsetX = 0;
     this.offsetY = 0;
+    this.isPortrait = false;
     this.time = 0;
     this.shake = 0;
 
@@ -81,37 +83,68 @@ export class GameRenderer {
     this.shake = Math.max(this.shake, amount);
   }
 
-  resize() {
-    const rect = this.canvas.parentElement.getBoundingClientRect();
+  resize(camMode = 'lane') {
+    const parent = this.canvas.parentElement;
+    if (!parent) return;
+    const rect = parent.getBoundingClientRect();
+    const rw = Math.max(1, rect.width);
+    const rh = Math.max(1, rect.height);
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.max(1, Math.floor(rect.width * this.dpr));
-    this.canvas.height = Math.max(1, Math.floor(rect.height * this.dpr));
-    // Cover-style 16:9 fill (contain on extreme aspect, full-bleed on standard 16:9!)
-    const sx = rect.width / LANE_W;
-    const sy = rect.height / LANE_H;
-    this.scale = Math.min(sx, sy);
-    this.offsetX = (rect.width - LANE_W * this.scale) * 0.5;
-    this.offsetY = (rect.height - LANE_H * this.scale) * 0.5;
+    this.canvas.width = Math.max(1, Math.floor(rw * this.dpr));
+    this.canvas.height = Math.max(1, Math.floor(rh * this.dpr));
+
+    const aspect = rw / rh;
+    this.isPortrait = aspect < 1.15;
+
+    if (this.isPortrait && camMode === 'lane') {
+      // Portrait Mobile Arena Framing:
+      // Fit the playable stone-walled arena (x=280..1000, width=720) edge-to-edge across phone width,
+      // and expand Y smoothly to fill portrait stage height (zero black bars!) while sprites stay 1:1 crisp!
+      this.scaleX = rw / 720;
+      const targetScaleY = rh / 685;
+      this.scaleY = Math.max(this.scaleX, Math.min(this.scaleX * 1.55, targetScaleY));
+      this.offsetX = rw * 0.5 - 640 * this.scaleX;
+      this.offsetY = rh * 0.5 - 368 * this.scaleY;
+    } else if (this.isPortrait && camMode === 'plaza') {
+      const s = Math.min(rw / 980, rh / 660);
+      this.scaleX = s;
+      this.scaleY = Math.min(s * 1.25, rh / 660);
+      this.offsetX = rw * 0.5 - 620 * this.scaleX;
+      this.offsetY = rh * 0.5 - 360 * this.scaleY;
+    } else {
+      // Landscape / Desktop: uniform 16:9 widescreen framing
+      const sx = rw / LANE_W;
+      const sy = rh / LANE_H;
+      const s = Math.max(sx, sy) > Math.min(sx, sy) * 1.22 ? Math.min(sx, sy) : Math.max(sx, sy);
+      this.scaleX = s;
+      this.scaleY = s;
+      this.offsetX = (rw - LANE_W * s) * 0.5;
+      this.offsetY = (rh - LANE_H * s) * 0.5;
+    }
   }
 
   screenToWorld(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     return {
-      x: (clientX - rect.left - this.offsetX) / this.scale,
-      y: (clientY - rect.top - this.offsetY) / this.scale,
+      x: (clientX - rect.left - this.offsetX) / this.scaleX,
+      y: (clientY - rect.top - this.offsetY) / this.scaleY,
     };
   }
 
   worldToScreen(wx, wy) {
     return {
-      x: this.offsetX + wx * this.scale,
-      y: this.offsetY + wy * this.scale,
+      x: this.offsetX + wx * this.scaleX,
+      y: this.offsetY + wy * this.scaleY,
     };
   }
 
   render(sim, viewState, dt) {
     this.time += dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 24);
+    if (this._lastCamMode !== viewState.camMode) {
+      this._lastCamMode = viewState.camMode;
+      this.resize(viewState.camMode);
+    }
 
     const ctx = this.ctx;
     const cw = this.canvas.width / this.dpr;
@@ -120,13 +153,13 @@ export class GameRenderer {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    ctx.fillStyle = '#070b10';
+    ctx.fillStyle = '#090e15';
     ctx.fillRect(0, 0, cw, ch);
 
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     ctx.translate(this.offsetX + sx, this.offsetY + sy);
-    ctx.scale(this.scale, this.scale);
+    ctx.scale(this.scaleX, this.scaleY);
 
     if (viewState.camMode === 'plaza') {
       this._renderPlaza(ctx, sim);
@@ -339,7 +372,9 @@ export class GameRenderer {
       ctx.ellipse(hx, hy + 20, 18, 8, 0, 0, Math.PI * 2);
       ctx.fill();
 
+      const aspectFixY = this.scaleX / Math.max(0.01, this.scaleY);
       ctx.translate(hx, hy);
+      ctx.scale(1, aspectFixY);
       ctx.rotate(chop);
       if (img) {
         ctx.drawImage(img, -28, -32, 56, 56);
@@ -428,13 +463,14 @@ export class GameRenderer {
     ctx.shadowBlur = 0;
 
     // 4. REAL 3D DARK-FANTASY MONSTER SPRITE WITH DYNAMIC FACING, HOP, TILT, LUNGE & HIT FLASH!
+    // Compensate Y-aspect ratio in portrait zoom so EVERY 3D sprite renders 1:1 unstretched!
+    const aspectFixY = this.scaleX / Math.max(0.01, this.scaleY);
     ctx.save();
     ctx.translate(x, y - half * 0.08 + walkHop);
     ctx.rotate(walkTilt);
-    // Sprite artwork natively faces down-left; flip when facing right (+1)!
     const facing = u.facing ?? (side === 'enemy' ? 1 : -1);
     const flipX = facing > 0 ? -1 : 1;
-    ctx.scale(flipX * (2 - breath), breath);
+    ctx.scale(flipX * (2 - breath), breath * aspectFixY);
     if (u.hitFlash > 0) {
       ctx.filter = 'brightness(2.4) contrast(1.2)';
     } else if (u.slowTimer > 0) {
@@ -663,10 +699,15 @@ export class GameRenderer {
     ctx.ellipse(x, y + 18, 18, 8, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Real 3D Metallic Capture Orb sprite!
+    // Real 3D Metallic Capture Orb sprite (1:1 aspect-safe on portrait!)
+    const aspectFixY = this.scaleX / Math.max(0.01, this.scaleY);
     const bob = Math.sin(this.time * 4) * 3;
     if (orbImg) {
-      ctx.drawImage(orbImg, x - 22, y - 22 + bob, 44, 44);
+      ctx.save();
+      ctx.translate(x, y + bob);
+      ctx.scale(1, aspectFixY);
+      ctx.drawImage(orbImg, -22, -22, 44, 44);
+      ctx.restore();
     }
 
     // Floating tactical tag
