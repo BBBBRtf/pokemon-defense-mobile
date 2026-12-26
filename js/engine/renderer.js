@@ -1,5 +1,11 @@
 import { ELEMENTS, UNITS } from '../data/w3x_data.js';
 import { assets, getSpriteKeyForUnit } from './assets.js';
+import {
+  drawGroundDecals,
+  drawProjectiles,
+  drawForegroundVfx,
+  drawUnitStatusOverlays,
+} from './vfx.js';
 
 // Exact 16:9 logical world coordinate space aligned pixel-for-pixel with assets/bg/bg_lane.jpg & bg_plaza.jpg!
 export const LANE_W = 1280;
@@ -242,6 +248,9 @@ export class GameRenderer {
 
     // 6. Real Dark-Fantasy Lumberjack Berry Harvesters working in the right painted forest!
     this._drawHarvesters(ctx, player);
+
+    // 6b. Ground Elemental Decals (scorch marks, frost patches, earthquake cracks!) rendered underneath sprites
+    drawGroundDecals(ctx, player.vfx);
 
     // 7. Depth-sorted Wild Monsters in the Upper Wild Pen (REAL 3D SPRITES!)
     const sortedWilds = [...player.wilds].sort((a, b) => a.y - b.y);
@@ -505,6 +514,11 @@ export class GameRenderer {
       ctx.shadowBlur = 0;
     }
 
+    // Elemental Status Overlays (Ice Crystal encasement, Burning fire tongues, Shocked static!)
+    if (side !== 'wild') {
+      drawUnitStatusOverlays(ctx, u, x, y + walkHop, half, this.time);
+    }
+
     // Stun halo
     if (u.stunTimer > 0) {
       ctx.strokeStyle = '#ffd166';
@@ -514,17 +528,23 @@ export class GameRenderer {
       ctx.stroke();
     }
 
-    // 5. Crisp Warcraft III HP Bar
+    // 5. Crisp Warcraft III HP Bar + Ultimate Energy Charge Bar!
     if (side !== 'wild' || isSelected || def.legendary) {
       const bw = Math.max(34, Math.min(62, size * 0.72));
       const bh = 4.5;
       const bx = x - bw * 0.5;
-      const by = y - half * 0.92 - 6 + walkHop;
+      const by = y - half * 0.92 - 8 + walkHop;
       const pct = Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp)));
-      ctx.fillStyle = 'rgba(5, 8, 12, 0.88)';
-      ctx.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
+      ctx.fillStyle = 'rgba(5, 8, 12, 0.9)';
+      ctx.fillRect(bx - 1, by - 1, bw + 2, side !== 'wild' && u.maxEnergy ? bh + 5 : bh + 2);
       ctx.fillStyle = side === 'enemy' ? '#e63946' : (side === 'wild' ? '#48cae4' : '#44d685');
       ctx.fillRect(bx, by, bw * pct, bh);
+      // Thin gleaming Mana / Ultimate Energy bar right beneath HP bar in battle!
+      if (side !== 'wild' && u.maxEnergy) {
+        const epct = Math.max(0, Math.min(1, (u.energy || 0) / u.maxEnergy));
+        ctx.fillStyle = epct > 0.82 ? '#ffe066' : '#38bdf8';
+        ctx.fillRect(bx, by + bh + 1, bw * epct, 2.2);
+      }
     }
 
     // 6. Clean Compact Name / Level Tag
@@ -547,122 +567,11 @@ export class GameRenderer {
   }
 
   _drawVfx(ctx, player) {
-    // Elemental Projectiles (Fireballs, Lightning Bolts, Hydro Blasts, Shadow Orbs)
-    for (const p of player.projectiles) {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = (p.radius || 4.5) * 1.1;
-      ctx.lineCap = 'round';
-      ctx.shadowColor = p.color;
-      ctx.shadowBlur = 12;
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045);
-      ctx.stroke();
+    // 9-School Elemental Projectiles & Foreground Spell Spectacles
+    drawProjectiles(ctx, player.projectiles, this.time);
+    drawForegroundVfx(ctx, player.vfx);
 
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, (p.radius || 4.5) * 0.65, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    // Ring bursts, Slash Arcs, Forked Chain Lightning, Evolution Pillars, Pokeball Throw Arcs & Sparks!
-    for (const fx of player.vfx) {
-      const t = 1 - fx.life / fx.maxLife;
-      ctx.save();
-      if (fx.kind === 'orb_throw') {
-        const cx = fx.x + (fx.x2 - fx.x) * t;
-        const cy = fx.y + (fx.y2 - fx.y) * t - Math.sin(t * Math.PI) * 58;
-        const orbImg = assets.getSprite('pokeball');
-        ctx.translate(cx, cy);
-        ctx.rotate(t * Math.PI * 3);
-        if (orbImg) ctx.drawImage(orbImg, -14, -14, 28, 28);
-        ctx.restore();
-        continue;
-      }
-      ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = Math.max(0, 1 - t);
-      if (fx.kind === 'ring') {
-        const curR = fx.r * (0.2 + t * 0.9);
-        ctx.strokeStyle = fx.color;
-        ctx.lineWidth = (fx.lineWidth || 3) * (1 - t * 0.4);
-        ctx.shadowColor = fx.color;
-        ctx.shadowBlur = 14;
-        ctx.beginPath();
-        ctx.arc(fx.x, fx.y, curR, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = fx.color;
-        ctx.globalAlpha = Math.max(0, (1 - t) * 0.22);
-        ctx.fill();
-      } else if (fx.kind === 'slash') {
-        // Sharp melee claw/blade crescent arc
-        ctx.translate(fx.x, fx.y);
-        ctx.rotate(fx.angle);
-        ctx.strokeStyle = fx.color;
-        ctx.lineWidth = 5 * (1 - t * 0.5);
-        ctx.lineCap = 'round';
-        ctx.shadowColor = fx.color;
-        ctx.shadowBlur = 12;
-        ctx.beginPath();
-        ctx.arc(0, 0, fx.r * (0.8 + t * 0.35), -1.05, 1.05);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2 * (1 - t * 0.5);
-        ctx.beginPath();
-        ctx.arc(0, 0, fx.r * (0.8 + t * 0.35), -0.8, 0.8);
-        ctx.stroke();
-      } else if (fx.kind === 'lightning') {
-        // Jagged multi-segment forked lightning bolt!
-        ctx.strokeStyle = fx.color;
-        ctx.lineWidth = 3.2 * (1 - t * 0.4);
-        ctx.shadowColor = fx.color;
-        ctx.shadowBlur = 14;
-        ctx.beginPath();
-        ctx.moveTo(fx.x, fx.y);
-        const segs = 6;
-        for (let s = 1; s < segs; s++) {
-          const frac = s / segs;
-          const jx = fx.x + (fx.x2 - fx.x) * frac + (Math.random() - 0.5) * 18;
-          const jy = fx.y + (fx.y2 - fx.y) * frac + (Math.random() - 0.5) * 18;
-          ctx.lineTo(jx, jy);
-        }
-        ctx.lineTo(fx.x2, fx.y2);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
-      } else if (fx.kind === 'pillar') {
-        // Golden Evolution / Capture Light Column!
-        const w = 38 * (1 - t * 0.4);
-        const g = ctx.createLinearGradient(fx.x, fx.y + 12, fx.x, fx.y - 135);
-        g.addColorStop(0, fx.color);
-        g.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = g;
-        ctx.fillRect(fx.x - w * 0.5, fx.y - 135, w, 148);
-      } else if (fx.kind === 'spark') {
-        ctx.fillStyle = fx.color;
-        ctx.beginPath();
-        ctx.arc(fx.x, fx.y, fx.r * (1 - t * 0.5), 0, Math.PI * 2);
-        ctx.fill();
-      } else if (fx.kind === 'beam') {
-        ctx.strokeStyle = fx.color;
-        ctx.lineWidth = 6 * (1 - t);
-        ctx.shadowColor = fx.color;
-        ctx.shadowBlur = 14;
-        ctx.beginPath();
-        ctx.moveTo(fx.x, fx.y);
-        ctx.lineTo(fx.x2, fx.y2);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.2 * (1 - t);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Floating Damage & Event Callouts
+    // Floating Damage, Ultimate Shouts & Event Callouts
     for (const ft of player.floatTexts) {
       const alpha = Math.min(1, ft.life / 0.45);
       ctx.save();

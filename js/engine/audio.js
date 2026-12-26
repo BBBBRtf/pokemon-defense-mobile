@@ -1,8 +1,9 @@
-// Lightweight procedural Web Audio synthesizer for crisp dark-fantasy SFX
+// Procedural Web Audio SFX Engine with Elemental Signatures & Rate-Limiting (never clips during 25v25 clashes!)
 class SoundEngine {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.lastElemAt = 0;
   }
 
   ensure() {
@@ -34,6 +35,32 @@ class SoundEngine {
     osc.stop(now + dur);
   }
 
+  // Soft rate-limited elemental impact sound (max ~7/sec so battles sound crisp & layered!)
+  elementHit(school, isUlt = false) {
+    const now = performance.now();
+    if (!isUlt && now - this.lastElemAt < 130) return;
+    this.lastElemAt = now;
+    const vol = isUlt ? 0.095 : 0.048;
+
+    if (school === 'fire' || school === 'dragon') {
+      this.tone(isUlt ? 190 : 260, isUlt ? 0.28 : 0.14, 'sawtooth', vol, 65);
+    } else if (school === 'ice') {
+      // Crystalline high chime
+      this.tone(isUlt ? 1480 : 1220, 0.14, 'sine', vol, 2100);
+      if (isUlt) setTimeout(() => this.tone(1760, 0.18, 'triangle', vol * 0.8, 980), 65);
+    } else if (school === 'lightning') {
+      this.tone(isUlt ? 860 : 680, 0.11, 'square', vol * 0.7, 180);
+    } else if (school === 'water') {
+      this.tone(360, 0.14, 'sine', vol, 620);
+    } else if (school === 'psychic' || school === 'poison') {
+      this.tone(520, 0.18, 'sine', vol, 280);
+    } else if (school === 'fighter') {
+      this.tone(145, 0.15, 'triangle', vol * 1.15, 48);
+    } else {
+      this.tone(320, 0.08, 'triangle', vol * 0.75, 190);
+    }
+  }
+
   click() { this.tone(520, 0.045, 'triangle', 0.05, 360); }
   catchOk() {
     this.tone(440, 0.09, 'triangle', 0.09, 660);
@@ -49,7 +76,7 @@ class SoundEngine {
     this.tone(146, 0.35, 'sawtooth', 0.07, 138);
     setTimeout(() => this.tone(220, 0.45, 'sawtooth', 0.07, 196), 140);
   }
-  boom() { this.tone(110, 0.28, 'sawtooth', 0.1, 35); }
+  boom() { this.tone(110, 0.32, 'sawtooth', 0.11, 32); }
   pokeball() {
     this.tone(587, 0.1, 'sine', 0.1, 880);
     setTimeout(() => this.tone(880, 0.15, 'sine', 0.1, 1175), 90);
