@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>精灵防御战 FINAL · 暗黑魔兽战术手游</title>
-  <link rel="stylesheet" href="css/style.css?v=3" />
+  <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
+  <link rel="stylesheet" href="css/style.css?v=4" />
+  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
   <div id="app">
@@ -19,11 +20,14 @@
         <div class="player-pill" id="btn-open-seats-modal">
           <div class="player-avatar-ring">P1</div>
           <div class="player-meta">
-            <div class="player-title">暗影训练师</div>
+            <div id="home-player-name" class="player-title">暗渊契约师</div>
             <div class="player-sub">10人房 · 点击查看席位</div>
           </div>
         </div>
         <div class="home-top-actions">
+          <button id="btn-open-codex" class="circle-action-btn" title="灵兽图鉴与摆阵">
+            <span>图鉴</span>
+          </button>
           <button id="btn-open-type-guide" class="circle-action-btn" title="8属性克制">
             <span>克制</span>
           </button>
@@ -33,9 +37,9 @@
 
       <!-- Dramatic Center Title Over The 3 Titans Key Art -->
       <div class="home-hero">
-        <div class="emblem-kicker">WARCRAFT III CLASSIC REMAKE</div>
-        <h1 class="home-logo">精灵防御战</h1>
-        <div class="home-logo-sub">POKEMON DEFENSE · FINAL</div>
+        <div class="emblem-kicker">DARK FANTASY TACTICAL DUEL</div>
+        <h1 class="home-logo">暗渊灵契</h1>
+        <div class="home-logo-sub">ABYSSAL PACT · 遗迹决斗</div>
       </div>
 
       <!-- Clean Commercial Bottom Play Console -->
@@ -57,9 +61,9 @@
           </button>
         </div>
 
-        <!-- Compact 1-Line Rules Summary Pill (Tap to customize all 6 WC3 rules!) -->
+        <!-- Compact 1-Line Rules Summary Pill -->
         <button id="btn-open-rules" class="rules-summary-pill">
-          <span id="home-rules-summary" class="rsp-text">收入300 · 40命 · 标准节奏 · 交易开 · 寻球开</span>
+          <span id="home-rules-summary" class="rsp-text">收入300 · 40命 · 标准节奏 · 融合开 · 寻匣开</span>
           <span class="rsp-edit">⚙ 自定义规则</span>
         </button>
 
@@ -75,7 +79,7 @@
 
     <!-- ==================== 2. ZERO-OVERLAP 3-ZONE BATTLE SCREEN ==================== -->
     <section id="game-screen" class="screen">
-      <!-- ZONE 1: SLIM SINGLE-ROW TOP HUD BAR (Never wraps, never covers battlefield!) -->
+      <!-- ZONE 1: SLIM TOP HUD BAR -->
       <header class="battle-topbar">
         <div class="bt-left">
           <div class="wave-chip">
@@ -95,19 +99,19 @@
             <span class="coin-dot"></span>
             <span id="res-gold">2,500</span>
           </div>
-          <div class="stat-badge berry" title="树果 Berry">
+          <div class="stat-badge berry" title="灵果 Essence">
             <span class="berry-dot"></span>
             <span id="res-berry">0</span>
           </div>
-          <div class="stat-badge master" title="神兽大师球上限">
-            <img src="assets/sprites/masterball.png" class="tiny-orb-ico" alt="" />
+          <div class="stat-badge master" title="太古神印上限（限1只神兽）">
+            <img src="assets/sprites/relic_seal.png" class="tiny-orb-ico" alt="" />
             <span id="res-legend">0/1</span>
           </div>
         </div>
 
         <div class="bt-right">
           <button id="btn-speed" class="top-mini-btn">1X</button>
-          <button id="btn-top-menu" class="top-mini-btn" title="菜单与设置">☰</button>
+          <button id="btn-top-menu" class="top-mini-btn" title="菜单与图鉴">☰</button>
         </div>
       </header>
 
@@ -115,7 +119,7 @@
       <main class="battle-stage" id="battle-stage">
         <canvas id="game-canvas"></canvas>
 
-        <!-- Slim Floating Corner Chips (Lightweight, never block gameplay!) -->
+        <!-- Slim Floating Corner Chips -->
         <div class="stage-corner-left">
           <button id="btn-toggle-scoreboard" class="corner-chip">
             <span class="cc-dot" style="background:#e63946"></span>
@@ -127,18 +131,18 @@
         <div class="stage-corner-right">
           <button id="btn-toggle-map" class="corner-chip map-chip">
             <span id="chip-map-label">🗺 全图/广场</span>
-            <span id="chip-ball-dot" class="ball-alert-dot hidden">球!</span>
+            <span id="chip-ball-dot" class="ball-alert-dot hidden">匣!</span>
           </button>
         </div>
 
-        <!-- Desktop-Only Compact Docked Minimap (Hidden on narrow portrait mobile; opened via 全图 button!) -->
+        <!-- Compact Docked Minimap -->
         <div class="desktop-minimap-dock" id="minimap-panel">
           <div class="mm-panel-head">
             <span>10赛道小地图</span>
             <button id="btn-close-map" class="mm-close-btn">✕</button>
           </div>
           <canvas id="minimap-canvas" width="164" height="164"></canvas>
-          <div id="minimap-ball-ping" class="minimap-ball-ping hidden">球刷新!</div>
+          <div id="minimap-ball-ping" class="minimap-ball-ping hidden">魂匣刷新!</div>
           <div class="minimap-bar">
             <button id="btn-cam-home" class="mm-btn active">我方</button>
             <button id="btn-cam-left" class="mm-btn">左邻</button>
@@ -156,34 +160,35 @@
           <button id="btn-return-home" class="skip-wave-btn">回我方</button>
         </div>
 
-        <!-- Floating Wild Pokemon Capture Card (Clamped cleanly inside stage!) -->
+        <!-- Floating Wild Creature Card with Crystal-Clear Row + Signature Skill Explanation! -->
         <div id="wild-popup" class="wild-popup hidden">
           <div class="wp-top-row">
             <div class="portrait-frame small"><img id="wp-portrait" src="" alt="" /></div>
             <div class="wp-info-col">
               <div class="wp-header">
-                <span id="wp-name" class="wp-name">小火马</span>
+                <span id="wp-name" class="wp-name">磁暴魔偶</span>
                 <span id="wp-types" class="wp-types"></span>
               </div>
-              <div id="wp-stats" class="wp-stats">HP 150 · DPS 17</div>
-              <div id="wp-traits" class="wp-traits"></div>
+              <div id="wp-role-row" class="wp-role-row"></div>
+              <div id="wp-stats" class="wp-stats">HP 340 · DPS 18 · 射程340</div>
             </div>
             <button id="btn-close-wild" class="wp-close">✕</button>
           </div>
+          <div id="wp-skill-box" class="wp-skill-box"></div>
           <div class="wp-actions">
-            <button id="btn-catch-wild" class="wp-btn catch">捕捉 20G (80%)</button>
+            <button id="btn-catch-wild" class="wp-btn catch">契约 70G (100%)</button>
             <button id="btn-rock-wild" class="wp-btn rock">驱赶</button>
           </div>
         </div>
       </main>
 
-      <!-- ZONE 3: FIXED-HEIGHT COMMERCIAL BOTTOM ACTION BAR (Zero vertical blowup!) -->
+      <!-- ZONE 3: FIXED-HEIGHT COMMERCIAL BOTTOM ACTION BAR -->
       <footer class="battle-bottombar">
         <!-- Default 5-Button Mobile Game Action Bar -->
         <div id="bottom-nav-view" class="bottom-nav-grid">
           <button id="btn-open-army" class="nav-action-btn gold-nav">
             <span class="nab-ico">⚔</span>
-            <span class="nab-lbl">军团升级</span>
+            <span class="nab-lbl">军团布阵</span>
             <span id="army-evo-badge" class="nav-badge gold hidden">0</span>
           </button>
           <button id="btn-open-finder" class="nav-action-btn">
@@ -192,29 +197,29 @@
           </button>
           <button id="btn-open-berry" class="nav-action-btn">
             <span class="nab-ico">🫐</span>
-            <span class="nab-lbl">树果科技</span>
+            <span class="nab-lbl">灵果科技</span>
           </button>
           <button id="btn-open-trade" class="nav-action-btn">
             <span class="nab-ico">⇄</span>
-            <span class="nab-lbl">交易区</span>
+            <span class="nab-lbl">融合广场</span>
             <span id="trade-ready-badge" class="nav-badge red hidden">0</span>
           </button>
           <button id="btn-hunt-radar" class="nav-action-btn hunt-nav">
-            <img src="assets/sprites/pokeball.png" class="nab-orb-img" alt="" />
-            <span id="hunt-radar-label" class="nab-lbl">寻球猎手</span>
+            <img src="assets/sprites/soul_orb.png" class="nab-orb-img" alt="" />
+            <span id="hunt-radar-label" class="nab-lbl">秘境魂匣</span>
           </button>
         </div>
 
-        <!-- Selected Owned Unit Bar (Replaces bottom nav cleanly at exact same height!) -->
+        <!-- Selected Owned Unit Bar (Shows Role + Skill Hint + Evolve/Sell!) -->
         <div id="unit-selected-view" class="unit-bar-view hidden">
           <div class="ub-left">
             <div class="portrait-frame small"><img id="sel-portrait" src="" alt="" /></div>
             <div class="ub-meta">
               <div class="ub-name-row">
-                <span id="sel-name" class="sel-name">喷火龙 Lv.36</span>
+                <span id="sel-name" class="sel-name">磁暴魔偶 Lv.1</span>
                 <span id="sel-types" class="sel-types"></span>
               </div>
-              <div id="sel-stats" class="sel-stats">HP 10K · DPS 333</div>
+              <div id="sel-stats" class="sel-stats">⚔中排 · 弧光雷网 · 拖动摆阵</div>
             </div>
           </div>
           <div id="sel-actions" class="ub-actions"></div>
@@ -222,59 +227,59 @@
         </div>
       </footer>
 
-      <!-- ================= CLEAN BOTTOM-SHEET DRAWERS (Mobile Native / PC Floating) ================= -->
+      <!-- ================= CLEAN BOTTOM-SHEET DRAWERS ================= -->
       <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
 
-      <!-- Sheet 1: Mobile Army Manager & Batch Upgrader -->
+      <!-- Sheet 1: Mobile Army Manager & Smart 3-Row Formation -->
       <div id="drawer-army" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">⚔ 军团总管 · 快捷批量升级</div>
-            <div id="army-threat-bar" class="sheet-sub">同类自动合并，单手批量进化</div>
+            <div class="sheet-title">⚔ 军团总管 · 批量进阶 & 智能布阵</div>
+            <div id="army-threat-bar" class="sheet-sub">同类自动合并，单手批量进阶与三排布阵</div>
           </div>
           <button class="sheet-close" data-close="drawer-army">✕</button>
         </div>
         <div class="army-toolbar">
           <button id="btn-army-weakest" class="mini-gold-btn">▲ 均升最弱</button>
           <button id="btn-army-carry" class="mini-gold-btn">★ 优先主C</button>
-          <button id="btn-army-arrange" class="mini-steel-btn">⚡ 自动整队</button>
+          <button id="btn-army-arrange" class="mini-steel-btn">⚡ 自动三排</button>
           <button id="btn-army-reserve" class="mini-steel-btn">留息: 0G</button>
         </div>
         <div id="army-group-list" class="sheet-scroll-list"></div>
       </div>
 
-      <!-- Sheet 2: 7-Slot Shared Trade Zone -->
+      <!-- Sheet 2: 7-Slot Shared Fusion Trade Plaza -->
       <div id="drawer-trade" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">⇄ 本波共享交易区 (7格轮换)</div>
-            <div class="sheet-sub">持有配方精灵即可跨阶置换稀有/神兽</div>
+            <div class="sheet-title">⇄ 本波共享融合祭坛 (7格轮换)</div>
+            <div class="sheet-sub">持有配方灵兽即可直接跨阶跃升稀有精英</div>
           </div>
           <div class="sheet-head-right">
-            <button id="btn-auto-trade" class="switch-btn mini on">自动 -ta 开</button>
+            <button id="btn-auto-trade" class="switch-btn mini on">自动融合 开</button>
             <button class="sheet-close" data-close="drawer-trade">✕</button>
           </div>
         </div>
         <div id="trade-slots-list" class="sheet-scroll-list"></div>
-        <div class="sheet-footer-chain">普通→雷→水→火→草→超能→格斗→普通 | 龙微克火</div>
+        <div class="sheet-footer-chain">荒兽→雷霆→霜水→烈焰→翠毒→虚空→岩钢→荒兽 | 太古龙抗火弱霜</div>
       </div>
 
-      <!-- Sheet 3: Berry Harvester & 28 Elemental Upgrades -->
+      <!-- Sheet 3: Essence Harvester & 28 Elemental Upgrades -->
       <div id="drawer-berry" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">🫐 树果林 & 7系属性科技</div>
-            <div class="sheet-sub">雇佣采果工砍树果，强化全队对应属性</div>
+            <div class="sheet-title">🫐 灵果林 & 7系属性科技</div>
+            <div class="sheet-sub">雇佣采果工采集灵果，强化全队对应系别</div>
           </div>
           <button class="sheet-close" data-close="drawer-berry">✕</button>
         </div>
         <div class="harvester-bar">
           <div>
             <div class="hb-title">采果工 × <span id="berry-harvester-count">0 / 6</span></div>
-            <div class="hb-sub">每名采果工每 3 秒采集 +35 树果</div>
+            <div class="hb-sub">每名采果工每 3 秒采集 +35 灵果</div>
           </div>
           <button id="btn-hire-harvester" class="mini-gold-btn">雇佣 (500G)</button>
         </div>
@@ -282,13 +287,13 @@
         <div id="berry-tech-list" class="sheet-scroll-list"></div>
       </div>
 
-      <!-- Sheet 4: 2 Pokemon Finders Switcher -->
+      <!-- Sheet 4: 2 Summoning Finder Totems -->
       <div id="drawer-finder" class="game-sheet compact hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">🔮 精灵搜寻图腾（×2）</div>
-            <div class="sheet-sub">设定每波结束后野生园新刷 3 只精灵的属性偏向</div>
+            <div class="sheet-title">🔮 灵兽搜寻图腾（×2）</div>
+            <div class="sheet-sub">设定每波结束后野生园新刷 3 只灵兽的系别偏向</div>
           </div>
           <button class="sheet-close" data-close="drawer-finder">✕</button>
         </div>
@@ -315,7 +320,7 @@
         <div id="scoreboard-list" class="sheet-scroll-list sb-grid-list"></div>
       </div>
 
-      <!-- Sheet 6: In-Game Menu (Type Chart / Mute / Exit) -->
+      <!-- Sheet 6: In-Game Menu -->
       <div id="drawer-menu" class="game-sheet compact hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
@@ -323,8 +328,9 @@
           <button class="sheet-close" data-close="drawer-menu">✕</button>
         </div>
         <div class="menu-sheet-body">
-          <button id="btn-menu-types" class="menu-row-btn">✦ 查看 8 大属性克制表</button>
-          <button id="btn-menu-arrange" class="menu-row-btn">⚡ 一键自动整队（前肉盾 / 后远程）</button>
+          <button id="btn-menu-codex" class="menu-row-btn">📖 灵兽图鉴 & 专属技能布阵指南</button>
+          <button id="btn-menu-types" class="menu-row-btn">✦ 查看 8 大系别克制循环</button>
+          <button id="btn-menu-arrange" class="menu-row-btn">⚡ 一键智能三排布阵（前坦/中群/后射）</button>
           <button id="btn-mute" class="menu-row-btn">🔊 音效：已开启</button>
           <button id="btn-back-lobby" class="menu-row-btn danger">↩ 返回游戏首页</button>
         </div>
@@ -344,14 +350,14 @@
       </div>
     </section>
 
-    <!-- ==================== SHARED MODALS (Home + In-Game) ==================== -->
+    <!-- ==================== SHARED MODALS ==================== -->
 
-    <!-- Modal: Custom Room Rules (Cleanly holds all 6 WC3 options off the Home Screen!) -->
+    <!-- Modal: Custom Room Rules -->
     <div id="modal-rules" class="modal-overlay hidden">
       <div class="modal-card rules-modal-card">
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">⚙ 自定义对局规则（原版 6 项设定）</div>
+            <div class="sheet-title">⚙ 自定义对局规则（6 项经典设定）</div>
             <div id="mode-summary" class="sheet-sub">极速决斗 · 初始2500金 · 25野生 · 25波停薪 · 2%利息</div>
           </div>
           <button class="sheet-close" data-close="modal-rules">✕</button>
@@ -389,15 +395,15 @@
           <div class="config-toggles">
             <div class="toggle-item">
               <div>
-                <div class="toggle-title">交易模式 Trade</div>
+                <div class="toggle-title">融合祭坛</div>
                 <div class="toggle-desc">7格轮换 · 波间+5s</div>
               </div>
               <button id="toggle-trade" class="switch-btn on">开启</button>
             </div>
             <div class="toggle-item">
               <div>
-                <div class="toggle-title">精灵球狩猎 Hunt</div>
-                <div class="toggle-desc">全图藏球 · 含超梦</div>
+                <div class="toggle-title">秘境魂匣争夺</div>
+                <div class="toggle-desc">全图藏匣 · 含星界魔神</div>
               </div>
               <button id="toggle-hunt" class="switch-btn on">开启</button>
             </div>
@@ -414,13 +420,13 @@
         <div class="sheet-header">
           <div>
             <div class="sheet-title">10人攻防席位 · 左防右攻循环</div>
-            <div class="sheet-sub">你的左邻(P10)进攻你 · 你的克隆军团进攻右邻(P2)</div>
+            <div class="sheet-sub">左邻(P10)镜像军团进攻你 · 你的镜像军团进攻右邻(P2)</div>
           </div>
           <button class="sheet-close" data-close="modal-seats">✕</button>
         </div>
         <div class="rules-modal-body">
           <div id="seats-top" class="seats-row"></div>
-          <div class="seats-loop-bar">◀ 防左邻来袭 &nbsp; · &nbsp; POKE MON 广场 &nbsp; · &nbsp; 克隆攻右邻 ▶</div>
+          <div class="seats-loop-bar">◀ 防左邻来袭 &nbsp; · &nbsp; 暗渊遗迹广场 &nbsp; · &nbsp; 镜像攻右邻 ▶</div>
           <div id="seats-bottom" class="seats-row"></div>
         </div>
       </div>
@@ -430,30 +436,45 @@
     <div id="modal-types" class="modal-overlay hidden">
       <div class="modal-card">
         <div class="sheet-header">
-          <div class="sheet-title">✦ 8大属性精准克制表</div>
+          <div class="sheet-title">✦ 8大系别精准克制表</div>
           <button class="sheet-close" data-close="modal-types">✕</button>
         </div>
         <div class="type-guide-body">
           <div class="type-cycle-visual">
-            <span class="el-pill normal">普通</span> <b>200%▶</b>
-            <span class="el-pill lightning">雷</span> <b>200%▶</b>
-            <span class="el-pill water">水</span> <b>200%▶</b>
-            <span class="el-pill fire">火</span> <b>200%▶</b>
-            <span class="el-pill grass">草</span> <b>200%▶</b>
-            <span class="el-pill psychic">超能</span> <b>200%▶</b>
-            <span class="el-pill fighter">格斗</span> <b>200%▶</b>
-            <span class="el-pill normal">普通</span>
+            <span class="el-pill normal">荒兽</span> <b>200%▶</b>
+            <span class="el-pill lightning">雷霆</span> <b>200%▶</b>
+            <span class="el-pill water">霜水</span> <b>200%▶</b>
+            <span class="el-pill fire">烈焰</span> <b>200%▶</b>
+            <span class="el-pill grass">翠毒</span> <b>200%▶</b>
+            <span class="el-pill psychic">虚空</span> <b>200%▶</b>
+            <span class="el-pill fighter">岩钢</span> <b>200%▶</b>
+            <span class="el-pill normal">荒兽</span>
           </div>
           <div class="type-rules-grid">
             <div class="tr-box"><strong>克制循环：</strong>顺时针克制造成 <span class="gold-text">200% 伤害</span>，逆时针被克仅 <span class="red-text">50% 伤害</span>。</div>
-            <div class="tr-box"><strong>龙系护甲：</strong>龙攻火 <span class="gold-text">135%</span>，水攻龙 <span class="red-text">135%</span>，其余均 100%。</div>
-            <div class="tr-box"><strong>实战提示：</strong>双击野生精灵可极速捕捉；双击己方精灵可秒进化；点「军团升级」可一键批量升级与自动整队！</div>
+            <div class="tr-box"><strong>太古龙护甲：</strong>抵抗烈焰（仅受72%伤），但弱于霜水（受135%伤），其余均 100%。</div>
+            <div class="tr-box"><strong>布阵诀窍：</strong>选中/拖动灵兽会高亮显示<b>推荐站位区与射程/雷网/光环圈</b>！🛡️前排抗伤反冻、⚔中排雷网/刺客、🏹后排狙杀/治疗。</div>
           </div>
         </div>
       </div>
     </div>
+
+    <!-- NEW Modal: Original 38-Family Creature Codex & Formation Guide! -->
+    <div id="modal-codex" class="modal-overlay hidden">
+      <div class="modal-card codex-modal-card">
+        <div class="sheet-header">
+          <div>
+            <div class="sheet-title">📖 原创灵兽图鉴 · 专属能力与站位指南</div>
+            <div class="sheet-sub">每只灵兽都有独立定位与专属技能，轻松搭配神级阵容</div>
+          </div>
+          <button class="sheet-close" data-close="modal-codex">✕</button>
+        </div>
+        <div id="codex-filter-tabs" class="berry-el-tabs"></div>
+        <div id="codex-list" class="sheet-scroll-list codex-list"></div>
+      </div>
+    </div>
   </div>
 
-  <script type="module" src="js/main.js?v=3"></script>
+  <script type="module" src="js/main.js?v=4"></script>
 </body>
 </html>

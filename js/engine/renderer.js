@@ -1,4 +1,4 @@
-import { ELEMENTS, UNITS } from '../data/w3x_data.js';
+import { ELEMENTS, ROW_INFO, UNITS } from '../data/creatures.js';
 import { assets, getSpriteKeyForUnit } from './assets.js';
 import {
   drawGroundDecals,
@@ -226,16 +226,14 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // 3. Subtle placement zone highlight ONLY while actively dragging a unit (zero ugly radar gridlines!)
-    if (viewState.draggingUid && sim.phase === 'prep') {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(242, 207, 124, 0.48)';
-      ctx.fillStyle = 'rgba(242, 207, 124, 0.06)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
-      ctx.fillRect(ZONES.battleLeft, ZONES.battleTop, ZONES.battleRight - ZONES.battleLeft, ZONES.battleBottom - ZONES.battleTop);
-      ctx.strokeRect(ZONES.battleLeft, ZONES.battleTop, ZONES.battleRight - ZONES.battleLeft, ZONES.battleBottom - ZONES.battleTop);
-      ctx.restore();
+    // 3. Interactive 3-Row Tactical Formation Guide + Attack/Skill Range Ring when selecting or dragging a unit in Prep!
+    if (sim.phase === 'prep' && laneIdx === 0 && (viewState.draggingUid || viewState.selectedOwnedId)) {
+      const activeUid = viewState.draggingUid || viewState.selectedOwnedId;
+      const activeUnit = player.owned.find(o => o.uid === activeUid);
+      const activeDef = activeUnit ? UNITS[activeUnit.typeId] : null;
+      if (activeUnit && activeDef) {
+        this._drawFormationGuidance(ctx, activeUnit, activeDef, Boolean(viewState.draggingUid));
+      }
     }
 
     // 4. Glowing Crimson Defense Line along the real wooden fence threshold (Pr)
@@ -249,8 +247,8 @@ export class GameRenderer {
     // 6. Real Dark-Fantasy Lumberjack Berry Harvesters working in the right painted forest!
     this._drawHarvesters(ctx, player);
 
-    // 6b. Ground Elemental Decals (scorch marks, frost patches, earthquake cracks!) rendered underneath sprites
-    drawGroundDecals(ctx, player.vfx);
+    // 6b. Ground Elemental Decals (scorch marks, lava pools, frost patches, cast sigils, vortices, cracks!)
+    drawGroundDecals(ctx, player.vfx, this.time);
 
     // 7. Depth-sorted Wild Monsters in the Upper Wild Pen (REAL 3D SPRITES!)
     const sortedWilds = [...player.wilds].sort((a, b) => a.y - b.y);
@@ -282,9 +280,9 @@ export class GameRenderer {
     // 9. High-Impact Combat Projectiles, Spell Bursts & Floating Damage Numbers
     this._drawVfx(ctx, player);
 
-    // 10. Hidden Metallic Capture Orb (Pokeball Hunt) if hiding in this lane
-    if (sim.pokeball && sim.pokeball.active && sim.pokeball.zone === `lane_${laneIdx}`) {
-      this._drawHiddenPokeball(ctx, sim.pokeball.x, sim.pokeball.y, sim.pokeball.revealed);
+    // 10. Hidden Relic Soul Orb if hiding in this lane
+    if (sim.relicOrb && sim.relicOrb.active && sim.relicOrb.zone === `lane_${laneIdx}`) {
+      this._drawHiddenRelicOrb(ctx, sim.relicOrb.x, sim.relicOrb.y, sim.relicOrb.revealed);
     }
 
     // 11. Eliminated overlay
@@ -296,6 +294,60 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       ctx.fillText('防线崩溃 · 已淘汰 (DEAD)', LANE_W * 0.5, LANE_H * 0.52);
     }
+  }
+
+  _drawFormationGuidance(ctx, unit, def, isDragging) {
+    const recRow = def.row || 'mid';
+    const bands = [
+      { key: 'back',  y1: 398, y2: 452, label: '🏹 后排：远程输出 / 治疗辅助', color: '192, 132, 252' },
+      { key: 'mid',   y1: 454, y2: 508, label: '⚔ 中排：群攻雷网 / 刺客 / 光环', color: '251, 191, 36' },
+      { key: 'front', y1: 510, y2: 576, label: '🛡️ 前排：重甲肉盾 / 反冻冰凰 / 自爆', color: '96, 165, 250' },
+    ];
+    ctx.save();
+    for (const b of bands) {
+      const isRec = b.key === recRow;
+      if (!isDragging && !isRec) continue;
+      ctx.fillStyle = `rgba(${b.color}, ${isRec ? 0.14 : 0.04})`;
+      ctx.strokeStyle = `rgba(${b.color}, ${isRec ? 0.65 : 0.22})`;
+      ctx.lineWidth = isRec ? 2 : 1;
+      ctx.setLineDash(isRec ? [8, 5] : [4, 6]);
+      ctx.fillRect(ZONES.battleLeft + 4, b.y1, ZONES.battleRight - ZONES.battleLeft - 8, b.y2 - b.y1);
+      ctx.strokeRect(ZONES.battleLeft + 4, b.y1, ZONES.battleRight - ZONES.battleLeft - 8, b.y2 - b.y1);
+      ctx.setLineDash([]);
+      if (isRec) {
+        ctx.font = '800 11px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = `rgba(${b.color}, 0.95)`;
+        ctx.fillText(`★ ${b.label}`, ZONES.battleLeft + 14, b.y1 + 16);
+      }
+    }
+
+    // Attack Range Circle around selected/dragged monster!
+    const atkR = Math.max(34, Math.min(208, def.range * 0.34));
+    ctx.strokeStyle = 'rgba(114, 239, 221, 0.52)';
+    ctx.fillStyle = 'rgba(114, 239, 221, 0.05)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.ellipse(unit.x, unit.y, atkR, atkR * 0.72, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Skill AoE / Aura Radius Ring for Tesla Spray, Aura Buffers, Self-Destruct, Counter-Freeze!
+    const specialR = def.skillId === 'tesla_spray' ? 148
+      : (def.traits.includes('aura_atk') || def.traits.includes('aura_def')) ? 130
+      : def.traits.includes('explode') ? 116
+      : (def.skillId === 'phoenix_freeze' || def.skillId === 'counter_freeze') ? 105
+      : 0;
+    if (specialR > 0) {
+      ctx.strokeStyle = 'rgba(255, 225, 77, 0.65)';
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.ellipse(unit.x, unit.y, specialR, specialR * 0.72, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   _drawDefenseWarningLine(ctx, inBattle) {
@@ -369,7 +421,7 @@ export class GameRenderer {
 
   _drawHarvesters(ctx, player) {
     if (player.harvesters <= 0) return;
-    const img = assets.getSprite('harvester');
+    const img = assets.getSprite('harvester_golem');
     for (let i = 0; i < player.harvesters; i++) {
       const hx = 1065 + (i % 2) * 58 + Math.sin(this.time * 2.5 + i) * 6;
       const hy = 270 + Math.floor(i / 2) * 105;
@@ -434,13 +486,15 @@ export class GameRenderer {
 
     ctx.save();
 
-    // 1. Aura tactical ring on ground for aura units
-    if (side !== 'wild' && (def.traits.includes('aura_atk') || def.traits.includes('aura_def'))) {
-      ctx.strokeStyle = def.traits.includes('aura_atk') ? 'rgba(247, 209, 84, 0.24)' : 'rgba(130, 200, 240, 0.24)';
-      ctx.lineWidth = 1.5;
+    // 1. Aura tactical ring on ground for aura / counter-freeze / tesla units
+    if (side !== 'wild' && (def.traits.includes('aura_atk') || def.traits.includes('aura_def') || def.skillId === 'phoenix_freeze')) {
+      ctx.strokeStyle = def.skillId === 'phoenix_freeze'
+        ? 'rgba(108, 229, 255, 0.28)'
+        : (def.traits.includes('aura_atk') ? 'rgba(247, 209, 84, 0.26)' : 'rgba(192, 102, 255, 0.28)');
+      ctx.lineWidth = 1.6;
       ctx.setLineDash([5, 5]);
       ctx.beginPath();
-      ctx.ellipse(x, y + half * 0.42, 76, 46, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + half * 0.42, 78, 48, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -476,15 +530,11 @@ export class GameRenderer {
     const aspectFixY = this.scaleX / Math.max(0.01, this.scaleY);
     ctx.save();
     ctx.translate(x, y - half * 0.08 + walkHop);
-    ctx.rotate(walkTilt);
+    ctx.rotate((u.freezeTimer || 0) > 0 ? 0 : walkTilt);
     const facing = u.facing ?? (side === 'enemy' ? 1 : -1);
     const flipX = facing > 0 ? -1 : 1;
-    ctx.scale(flipX * (2 - breath), breath * aspectFixY);
-    if (u.hitFlash > 0) {
-      ctx.filter = 'brightness(2.4) contrast(1.2)';
-    } else if (u.slowTimer > 0) {
-      ctx.filter = 'hue-rotate(15deg) saturate(1.25) brightness(0.95)';
-    }
+    const finalBreath = (u.freezeTimer || 0) > 0 ? 1.0 : breath;
+    ctx.scale(flipX * (2 - finalBreath), finalBreath * aspectFixY);
     if (img) {
       ctx.drawImage(img, -half, -half, size, size);
     } else {
@@ -539,6 +589,12 @@ export class GameRenderer {
       ctx.fillRect(bx - 1, by - 1, bw + 2, side !== 'wild' && u.maxEnergy ? bh + 5 : bh + 2);
       ctx.fillStyle = side === 'enemy' ? '#e63946' : (side === 'wild' ? '#48cae4' : '#44d685');
       ctx.fillRect(bx, by, bw * pct, bh);
+      // Golden-Cyan Energy Shield overlay right on HP bar!
+      if ((u.shieldHp || 0) > 0) {
+        const spct = Math.min(1, u.shieldHp / Math.max(1, u.maxHp));
+        ctx.fillStyle = '#fde047';
+        ctx.fillRect(bx, by, bw * spct, 2.2);
+      }
       // Thin gleaming Mana / Ultimate Energy bar right beneath HP bar in battle!
       if (side !== 'wild' && u.maxEnergy) {
         const epct = Math.max(0, Math.min(1, (u.energy || 0) / u.maxEnergy));
@@ -547,12 +603,13 @@ export class GameRenderer {
       }
     }
 
-    // 6. Clean Compact Name / Level Tag
+    // 6. Clean Compact Name + Role Icon / Level Tag (instant tactical readability!)
     const showName = side === 'wild' || isSelected || def.legendary || side === 'ally';
     if (showName) {
+      const rIcon = (ROW_INFO[def.row]?.icon) || '';
       const label = side === 'wild'
-        ? (def.legendary ? `★${def.name} ${def.catchCost}G` : def.name)
-        : `${def.name}${def.lvl > 1 ? `·${def.lvl}` : ''}`;
+        ? (def.legendary ? `★${def.name} ${def.catchCost}G` : `${rIcon}${def.name}`)
+        : `${rIcon}${def.name}${def.lvl > 1 ? `·${def.lvl}` : ''}`;
       ctx.font = def.legendary ? '800 11px "Microsoft YaHei", sans-serif' : '700 10px "Microsoft YaHei", sans-serif';
       const tw = ctx.measureText(label).width + 8;
       const ly = y + half * 0.56 + 10;
@@ -587,9 +644,9 @@ export class GameRenderer {
     }
   }
 
-  _drawHiddenPokeball(ctx, x, y, revealed) {
+  _drawHiddenRelicOrb(ctx, x, y, revealed) {
     const pulse = 1 + Math.sin(this.time * 6) * 0.14;
-    const orbImg = assets.getSprite('pokeball');
+    const orbImg = assets.getSprite('soul_orb');
 
     ctx.save();
     // Crimson lock-on reticle
@@ -628,12 +685,12 @@ export class GameRenderer {
     ctx.fillStyle = '#ffe599';
     ctx.font = '800 11px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('发现精灵球 · 点击捕获', x, y - 34);
+    ctx.fillText('发现秘境魂匣 · 点击夺取', x, y - 34);
     ctx.restore();
   }
 
   _renderPlaza(ctx, sim) {
-    // REAL PAINTED 3D CENTRAL PLAZA WITH "POKE MON" EMBLEM & 7-PEDESTAL TRADE PAVILION!
+    // REAL PAINTED 3D CENTRAL RELIC PLAZA WITH 7-PEDESTAL FUSION PAVILION!
     const bgImg = assets.getBg('plaza');
     if (bgImg) {
       ctx.drawImage(bgImg, 0, 0, LANE_W, LANE_H);
@@ -673,9 +730,9 @@ export class GameRenderer {
       }
     }
 
-    // Draw hidden metallic Pokéball if hiding in Plaza!
-    if (sim.pokeball && sim.pokeball.active && sim.pokeball.zone === 'plaza') {
-      this._drawHiddenPokeball(ctx, sim.pokeball.x, sim.pokeball.y, sim.pokeball.revealed);
+    // Draw hidden Relic Soul Orb if hiding in Plaza!
+    if (sim.relicOrb && sim.relicOrb.active && sim.relicOrb.zone === 'plaza') {
+      this._drawHiddenRelicOrb(ctx, sim.relicOrb.x, sim.relicOrb.y, sim.relicOrb.revealed);
     }
   }
 
@@ -702,7 +759,7 @@ export class GameRenderer {
     ctx.fillStyle = 'rgba(130, 200, 145, 0.72)';
     ctx.font = '700 8px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('POKE MON', W * 0.45, H * 0.5 + 3);
+    ctx.fillText('RELIC PLAZA', W * 0.45, H * 0.5 + 3);
 
     // Right green Trade Pavilion
     ctx.fillStyle = '#1f5432';
@@ -750,8 +807,8 @@ export class GameRenderer {
       ctx.strokeRect(6, 54, W - 12, 44);
     }
 
-    if (sim.pokeball && sim.pokeball.active) {
-      const pt = this.getPokeballMinimapPos(sim.pokeball);
+    if (sim.relicOrb && sim.relicOrb.active) {
+      const pt = this.getRelicMinimapPos(sim.relicOrb);
       const r = 4 + Math.sin(this.time * 7) * 2.5;
       ctx.strokeStyle = '#ff4d4d';
       ctx.lineWidth = 1.8;
@@ -765,7 +822,7 @@ export class GameRenderer {
     }
   }
 
-  getPokeballMinimapPos(pb) {
+  getRelicMinimapPos(pb) {
     const W = this.mmCanvas.width;
     const H = this.mmCanvas.height;
     if (pb.zone === 'plaza') {

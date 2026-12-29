@@ -1,107 +1,36 @@
-// Asset Loader & 552-Unit -> 64 Dark-Fantasy 3D Sprite Mapper
+// 100% Original Dark-Fantasy Asset Loader (3 Painted Sunken Ruins Backdrops + 61 Original 3D Sprites)
 
-const SPRITE_KEYS = [
-  // Sheet 1 (Fire, Rock, Fighter, Steel)
-  'charmander','charizard','rapidash','ninetales','arcanine','magmortar','houndoom','groudon',
-  'moltres','heatran','golem','machamp','lucario','garchomp','steelix','regirock',
-  // Sheet 2 (Water, Ice, Normal, Dragon)
-  'squirtle','blastoise','golduck','kingler','cloyster','gyarados','walrein','starmie',
-  'milotic','articuno','kyogre','suicune','snorlax','staraptor','aerodactyl','dialga',
-  // Sheet 3 (Grass, Electric, Bug, Sky)
-  'bulbasaur','venusaur','scyther','arbok','victreebel','armaldo','raichu','magnezone',
-  'electrode','jolteon','ampharos','zapdos','raikou','dragonite','rayquaza','celebi',
-  // Sheet 4 (Psychic, Ghost, Dark, Legendaries & Props)
-  'gengar','dusknoir','alakazam','gardevoir','metagross','darkrai','giratina','lugia',
-  'mewtwo','umbreon','weezing','rotom','harvester','pokeball','masterball','arceus',
+export const SPRITE_KEYS = [
+  // Fire & Titan/Rock (16)
+  'ember_drake', 'inferno_wyrm', 'forge_knight', 'cinder_fox',
+  'inferno_lion', 'magma_brute', 'ember_hound', 'quake_colossus',
+  'flame_phoenix', 'steel_behemoth', 'iron_titan', 'fist_monk',
+  'fang_wolf', 'sand_wyrm', 'steel_serpent', 'obsidian_god',
+  // Ice, Water & Beasts (16)
+  'tide_turtle', 'tidal_warden', 'abyss_siren', 'tide_crab',
+  'permafrost_fortress', 'leviathan_serpent', 'glacier_drake', 'frost_golem',
+  'aurora_serpent', 'frost_phoenix', 'abyss_orca', 'glacial_wolf',
+  'war_bear', 'sky_hawk', 'stone_wyvern', 'chrono_dragon',
+  // Lightning, Forest & Dragons (16)
+  'thorn_ent', 'ancient_treant', 'blade_mantis', 'venom_hydra',
+  'corrosive_maw', 'venom_scorpion', 'spark_lynx', 'mag_coil',
+  'volt_orb', 'volt_wolf', 'arc_overlord', 'storm_roc',
+  'storm_totem', 'thunder_drake', 'emerald_wyrm', 'bloom_spirit',
+  // Void, Poison & Original Relics (13)
+  'void_wraith', 'astral_mage', 'shadow_blade', 'void_sovereign',
+  'astral_dragon', 'eclipse_overlord', 'plasma_mine', 'ash_imp',
+  'harvester_golem', 'soul_orb', 'verdant_lord', 'relic_seal',
 ];
 
-// Direct species-name -> sprite key dictionary covering EVERY family in PokemonDefense Final.w3x
-const SPECIES_TO_SPRITE = {
-  // Fire
-  charmander: 'charmander', charmeleon: 'charmander', charizard: 'charizard',
-  ponyta: 'rapidash', rapidash: 'rapidash',
-  vulpix: 'ninetales', ninetales: 'ninetales',
-  growlithe: 'arcanine', arcanine: 'arcanine',
-  magby: 'magmortar', magmar: 'magmortar', magmortar: 'magmortar',
-  slugma: 'magmortar', magcargo: 'heatran', numel: 'heatran', camerupt: 'heatran',
-  flareon: 'houndoom', houndoom: 'houndoom',
-  entei: 'arcanine', groudon: 'groudon', moltres: 'moltres', heatran: 'heatran',
-  bagon: 'charmander', shelgon: 'charizard', salamence: 'charizard',
-  arceus: 'arceus',
-  // Water
-  squirtle: 'squirtle', wartortle: 'squirtle', blastoise: 'blastoise',
-  psyduck: 'golduck', golduck: 'golduck', poliwag: 'golduck', poliwhirl: 'golduck', poliwrath: 'golduck', politoed: 'golduck',
-  krabby: 'kingler', kingler: 'kingler', corphish: 'kingler', crawdaunt: 'kingler',
-  shellder: 'cloyster', cloyster: 'cloyster',
-  magikarp: 'gyarados', gyarados: 'gyarados', finneon: 'milotic', lumineon: 'milotic',
-  spheal: 'walrein', sealeo: 'walrein', walrein: 'walrein', seel: 'walrein', dewgong: 'milotic',
-  staryu: 'starmie', starmie: 'starmie',
-  vaporeon: 'suicune', suicune: 'suicune',
-  milotic: 'milotic', kingdra: 'milotic', articuno: 'articuno', kyogre: 'kyogre',
-  // Grass & Bug & Poison
-  bulbasaur: 'bulbasaur', ivysaur: 'bulbasaur', venusaur: 'venusaur',
-  caterpie: 'arbok', metapod: 'armaldo', butterfree: 'celebi',
-  weedle: 'arbok', kakuna: 'armaldo', beedrill: 'scyther',
-  paras: 'armaldo', parasect: 'armaldo',
-  ekans: 'arbok', arbok: 'arbok',
-  zubat: 'staraptor', golbat: 'staraptor', crobat: 'staraptor',
-  skorupi: 'armaldo', drapion: 'armaldo',
-  anorith: 'armaldo', armaldo: 'armaldo', cradily: 'victreebel',
-  bellsprout: 'victreebel', weepinbell: 'victreebel', weepingbell: 'victreebel', victreebel: 'victreebel', carnivine: 'victreebel',
-  leafeon: 'bulbasaur', scyther: 'scyther', scizor: 'scyther', herascross: 'scyther', heracross: 'scyther',
-  celebi: 'celebi', jirachi: 'celebi',
-  // Electric & Dragon
-  pichu: 'raichu', pikachu: 'raichu', raichu: 'raichu', pachirisu: 'raichu',
-  magnemite: 'magnezone', magneton: 'magnezone', magnezone: 'magnezone',
-  voltorb: 'electrode', electrode: 'electrode',
-  mareep: 'ampharos', flaaffy: 'ampharos', ampharos: 'ampharos',
-  elekid: 'ampharos', electabuzz: 'ampharos', electivire: 'ampharos',
-  electrike: 'jolteon', manectric: 'jolteon', jolteon: 'jolteon',
-  dratini: 'dragonite', dragonair: 'dragonite', dragonite: 'dragonite',
-  raikou: 'raikou', zapdos: 'zapdos', lanturn: 'milotic', palkia: 'dialga', rotom: 'rotom',
-  // Normal
-  rattata: 'umbreon', raticate: 'umbreon', meowth: 'ninetales', persian: 'ninetales',
-  whismur: 'snorlax', loudred: 'snorlax', exploud: 'snorlax',
-  happiny: 'snorlax', chansey: 'snorlax', blissey: 'snorlax',
-  munchlax: 'snorlax', snorlax: 'snorlax',
-  pidgey: 'staraptor', pidgeotto: 'staraptor', pidgeot: 'staraptor',
-  spearow: 'staraptor', fearow: 'staraptor', staraptor: 'staraptor',
-  eevee: 'ninetales', stantler: 'arceus', dunsparce: 'arbok', ditto: 'weezing',
-  aerodactyl: 'aerodactyl', rayquaza: 'rayquaza', dialga: 'dialga',
-  // Psychic & Ghost
-  gastly: 'gengar', haunter: 'gengar', gengar: 'gengar',
-  misdreavus: 'dusknoir', mismagius: 'dusknoir', shuppet: 'dusknoir', banette: 'dusknoir', dusknoir: 'dusknoir',
-  abra: 'alakazam', kadabra: 'alakazam', alakazam: 'alakazam',
-  ralts: 'gardevoir', kirlia: 'gardevoir', gardevoir: 'gardevoir', gallade: 'gardevoir',
-  meditite: 'gardevoir', medicham: 'gardevoir', spoink: 'alakazam', grumpig: 'alakazam',
-  baltoy: 'metagross', claydol: 'metagross', metagross: 'metagross',
-  umbreon: 'umbreon', absol: 'umbreon',
-  giratina: 'giratina', darkrai: 'darkrai', lugia: 'lugia', mewtwo: 'mewtwo',
-  koffing: 'weezing', weezing: 'weezing',
-  // Fighter & Rock
-  tyrogue: 'machamp', hitmonlee: 'machamp', hitmonchan: 'machamp', hitmontop: 'machamp',
-  machop: 'machamp', machoke: 'machamp', machamp: 'machamp',
-  mankey: 'machamp', primeape: 'machamp', makuhita: 'machamp', hariyama: 'machamp',
-  sandshrew: 'golem', sandslash: 'garchomp',
-  geodude: 'golem', graveler: 'golem', golem: 'golem',
-  riolu: 'lucario', lucario: 'lucario',
-  gible: 'garchomp', gabite: 'garchomp', garchomp: 'garchomp',
-  kabuto: 'armaldo', kabutops: 'scyther',
-  onix: 'steelix', steelix: 'steelix', marowak: 'lucario', flygon: 'dragonite',
-  regirock: 'regirock', regigigas: 'regirock',
-};
-
 export function getSpriteKeyForUnit(unitDef) {
-  if (!unitDef) return 'golem';
-  const cleanEn = (unitDef.en || '').toLowerCase().replace(/[^a-z]/g, '');
-  if (SPECIES_TO_SPRITE[cleanEn]) return SPECIES_TO_SPRITE[cleanEn];
-  // Fallback by element
+  if (!unitDef) return 'iron_titan';
+  if (unitDef.sprite && SPRITE_KEYS.includes(unitDef.sprite)) return unitDef.sprite;
   const fallback = {
-    fire: 'charizard', water: 'blastoise', grass: 'venusaur',
-    lightning: 'zapdos', psychic: 'gengar', fighter: 'machamp',
-    normal: 'snorlax', dragon: 'rayquaza',
+    fire: 'ember_hound', water: 'frost_golem', grass: 'thorn_ent',
+    lightning: 'mag_coil', psychic: 'void_wraith', fighter: 'iron_titan',
+    normal: 'war_bear', dragon: 'chrono_dragon',
   };
-  return fallback[unitDef.def] || fallback[unitDef.atk] || 'golem';
+  return fallback[unitDef.def] || fallback[unitDef.atk] || 'iron_titan';
 }
 
 export function getSpriteUrlForUnit(unitDef) {

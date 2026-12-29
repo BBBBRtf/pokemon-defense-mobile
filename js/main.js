@@ -1,17 +1,35 @@
 import {
   ELEMENTS,
   ELEMENT_CYCLE,
+  ROW_INFO,
   BERRY_TECH_TYPES,
-  TRAIT_LABELS,
+  CODEX_FAMILIES,
   UNITS,
-} from './data/w3x_data.js';
+} from './data/creatures.js';
 import { GameRenderer, ZONES, PLAYER_COLORS } from './engine/renderer.js';
 import { GameSimulation } from './engine/simulation.js';
 import { assets, getSpriteUrlForUnit } from './engine/assets.js';
 import { sfx } from './engine/audio.js';
 
-// Preload all 3 dark-fantasy painted backdrops & 64 transparent 3D sprites
+// Preload all 3 dark-fantasy backdrops & 60 original 3D sprites
 assets.preload();
+
+// Lightweight Telegram Mini App integration hook (safe no-op in regular mobile Safari/Chrome!)
+function initTelegramMiniApp() {
+  const tg = window.Telegram?.WebApp;
+  if (!tg) return;
+  try {
+    tg.ready();
+    tg.expand();
+    if (tg.setHeaderColor) tg.setHeaderColor('#0a0f16');
+    if (tg.setBackgroundColor) tg.setBackgroundColor('#070b10');
+    const u = tg.initDataUnsafe?.user;
+    if (u && u.first_name) {
+      const nameEl = document.getElementById('home-player-name');
+      if (nameEl) nameEl.textContent = u.first_name.slice(0, 14);
+    }
+  } catch { /* ignore outside Telegram */ }
+}
 
 const LOBBY_NAMES = [
   { name: '我方', role: 'P1 你的赛道', me: true },
@@ -20,7 +38,7 @@ const LOBBY_NAMES = [
   { name: '霜寒领主', role: 'P4 AI' },
   { name: '炎魔战神', role: 'P5 AI' },
   { name: '虚空行者', role: 'P6 AI' },
-  { name: '龙骑士',   role: 'P7 AI' },
+  { name: '苍龙骑士', role: 'P7 AI' },
   { name: '深渊术士', role: 'P8 AI' },
   { name: '苍翠贤者', role: 'P9 AI' },
   { name: '血刃统帅', role: 'P10 左邻' },
@@ -60,6 +78,7 @@ let rafId = null;
 let lastTs = 0;
 let broadcastTimeout = null;
 let activeBerryEl = 'fire';
+let activeCodexFilter = 'all';
 
 const viewState = {
   camMode: 'lane',
@@ -79,13 +98,71 @@ const $ = id => document.getElementById(id);
 // ==================== 1. HOME SCREEN & SHARED MODALS ====================
 
 function updateHomeSummary() {
-  const txt = `收入${lobbyConfig.income} · ${lobbyConfig.lives}命 · ${PACE_LABELS[lobbyConfig.pace]} · ${lobbyConfig.trade ? '交易开' : '交易关'} · ${lobbyConfig.hunt ? '寻球开' : '寻球关'}`;
+  const txt = `收入${lobbyConfig.income} · ${lobbyConfig.lives}命 · ${PACE_LABELS[lobbyConfig.pace]} · ${lobbyConfig.trade ? '融合开' : '融合关'} · ${lobbyConfig.hunt ? '寻匣开' : '寻匣关'}`;
   $('home-rules-summary').textContent = txt;
   $('mode-summary').textContent = MODE_SUMMARIES[lobbyConfig.mode];
 }
 
+function makeElBadge(elKey, prefix = '') {
+  const el = ELEMENTS[elKey] || ELEMENTS.normal;
+  return `<span class="el-badge" style="background:${el.bg};color:${el.color}">${prefix}${el.icon}${el.zh}</span>`;
+}
+
+function makeRowBadge(rowKey, roleTag = '') {
+  const r = ROW_INFO[rowKey] || ROW_INFO.mid;
+  return `<span class="row-pill" style="color:${r.color};border-color:${r.color}55;background:${r.color}18">${r.icon} ${r.label}</span>`
+    + (roleTag ? `<span class="role-tag-pill">${roleTag}</span>` : '');
+}
+
+function renderCodexModal() {
+  const tabs = $('codex-filter-tabs');
+  tabs.innerHTML = '';
+  const filters = [
+    { key: 'all', label: '全部(38)' },
+    { key: 'legend', label: '★神兽/限定' },
+    ...ELEMENT_CYCLE.map(k => ({ key: k, label: `${ELEMENTS[k].icon}${ELEMENTS[k].zh}` })),
+  ];
+  for (const f of filters) {
+    const b = document.createElement('button');
+    b.className = `bel-tab${activeCodexFilter === f.key ? ' active' : ''}`;
+    b.textContent = f.label;
+    b.addEventListener('click', () => {
+      sfx.click();
+      activeCodexFilter = f.key;
+      renderCodexModal();
+    });
+    tabs.appendChild(b);
+  }
+
+  const list = $('codex-list');
+  list.innerHTML = '';
+  const items = CODEX_FAMILIES.filter(u => {
+    if (activeCodexFilter === 'all') return true;
+    if (activeCodexFilter === 'legend') return u.legendary || u.relicOnly || u.semiLegendary;
+    return u.atk === activeCodexFilter;
+  });
+
+  for (const u of items) {
+    const card = document.createElement('div');
+    card.className = `codex-card${u.legendary ? ' legend' : ''}`;
+    card.innerHTML = `
+      <div class="portrait-frame small"><img src="${getSpriteUrlForUnit(u)}" alt="" /></div>
+      <div class="codex-info">
+        <div class="codex-head">
+          <span class="codex-name">${u.legendary ? '★' : ''}${u.name}</span>
+          ${makeElBadge(u.atk)}
+          ${makeRowBadge(u.row, u.roleTag)}
+        </div>
+        <div class="codex-skill"><b>【${u.skillName}】</b>${u.skillDesc}</div>
+      </div>
+    `;
+    list.appendChild(card);
+  }
+}
+
 function initLobby() {
-  // Populate 10-player seats modal
+  initTelegramMiniApp();
+
   const topRow = $('seats-top');
   const botRow = $('seats-bottom');
   topRow.innerHTML = '';
@@ -101,7 +178,6 @@ function initLobby() {
     (i < 5 ? topRow : botRow).appendChild(card);
   });
 
-  // Home 3 Mode Cards
   document.querySelectorAll('.mode-card').forEach(btn => {
     btn.addEventListener('click', () => {
       sfx.click();
@@ -112,7 +188,6 @@ function initLobby() {
     });
   });
 
-  // Rules Modal segmented buttons
   document.querySelectorAll('.seg-row').forEach(row => {
     const key = row.dataset.config;
     row.querySelectorAll('.seg-btn').forEach(btn => {
@@ -127,7 +202,6 @@ function initLobby() {
     });
   });
 
-  // Trade & Hunt switches
   const wireSwitch = (id, key) => {
     const btn = $(id);
     btn.addEventListener('click', () => {
@@ -141,29 +215,24 @@ function initLobby() {
   wireSwitch('toggle-trade', 'trade');
   wireSwitch('toggle-hunt', 'hunt');
 
-  // Home modal triggers
   $('btn-open-rules').addEventListener('click', () => { sfx.click(); $('modal-rules').classList.remove('hidden'); });
   $('btn-rules-confirm').addEventListener('click', () => { sfx.click(); $('modal-rules').classList.add('hidden'); });
   $('btn-open-seats-modal').addEventListener('click', () => { sfx.click(); $('modal-seats').classList.remove('hidden'); });
   $('btn-open-type-guide').addEventListener('click', () => { sfx.click(); $('modal-types').classList.remove('hidden'); });
+  $('btn-open-codex').addEventListener('click', () => { sfx.click(); renderCodexModal(); $('modal-codex').classList.remove('hidden'); });
   $('btn-lobby-mute').addEventListener('click', toggleMute);
   $('btn-start-game').addEventListener('click', () => { sfx.click(); startMatch(); });
 
-  // Global close handlers for all modals & bottom sheets
   document.querySelectorAll('.sheet-close').forEach(btn => {
     btn.addEventListener('click', () => {
       sfx.click();
       const targetId = btn.dataset.close;
-      if (targetId.startsWith('drawer-')) {
-        closeAllSheets();
-      } else {
-        $(targetId).classList.add('hidden');
-      }
+      if (targetId.startsWith('drawer-')) closeAllSheets();
+      else $(targetId).classList.add('hidden');
     });
   });
 
-  // Tap dark backdrop outside modals to close
-  ['modal-rules', 'modal-seats', 'modal-types'].forEach(mid => {
+  ['modal-rules', 'modal-seats', 'modal-types', 'modal-codex'].forEach(mid => {
     $(mid).addEventListener('click', e => {
       if (e.target.id === mid) {
         sfx.click();
@@ -216,7 +285,6 @@ function startMatch() {
     window.addEventListener('resize', () => renderer && renderer.resize(viewState.camMode));
     wireGameControls();
   }
-  // Ensure fresh layout dimensions after screen becomes visible!
   requestAnimationFrame(() => renderer && renderer.resize(viewState.camMode));
 
   $('btn-open-trade').style.opacity = sim.config.trade ? '1' : '0.4';
@@ -257,24 +325,10 @@ function updateRealtimeClock() {
 
 // ==================== 3. HUD SYNCHRONIZATION ====================
 
-function makeElBadge(elKey, prefix = '') {
-  const el = ELEMENTS[elKey] || ELEMENTS.normal;
-  return `<span class="el-badge" style="background:${el.bg};color:${el.color}">${prefix}${el.icon}${el.zh}</span>`;
-}
-
-function makeTraitChips(traits) {
-  if (!traits || traits.length === 0) return '';
-  return traits.map(t => {
-    const info = TRAIT_LABELS[t];
-    return info ? `<span class="trait-chip" style="color:${info.color}">${info.zh}</span>` : '';
-  }).join('');
-}
-
 function syncAllHud() {
   if (!sim) return;
   const h = sim.human;
 
-  // Slim Top Bar
   $('hud-wave-num').textContent = `第${sim.wave}波`;
   const pd = $('hud-phase-dot');
   pd.textContent = sim.phase === 'battle' ? '交战' : '备战';
@@ -286,19 +340,16 @@ function syncAllHud() {
   $('res-berry').textContent = h.berry.toLocaleString();
   $('res-legend').textContent = h.hasLegendary ? '1/1' : '0/1';
 
-  // Stage Corner Chips
   const aliveRank = 1 + sim.players.filter(p => !p.dead && p.lives > h.lives).length;
   const aliveCount = sim.players.filter(p => !p.dead).length;
   $('chip-rank-text').textContent = `排名 #${aliveRank}/${aliveCount} · 10人榜`;
   const activeArmy = sim.phase === 'battle' ? h.clones.length : h.owned.length;
   $('chip-army-text').textContent = `我军 ${activeArmy} · 野生 ${h.wilds.length}`;
 
-  // Bottom Nav Dynamic States
   const f0 = h.finders[0] === 'random' ? '随机' : ELEMENTS[h.finders[0]].zh;
   const f1 = h.finders[1] === 'random' ? '随机' : ELEMENTS[h.finders[1]].zh;
   $('finder-btn-label').textContent = f0 === f1 ? `搜寻:${f0}` : `${f0}/${f1}`;
 
-  // Army Evolvable Badge
   let evoReady = 0;
   for (const u of h.owned) {
     const nid = UNITS[u.typeId]?.next?.[0];
@@ -308,7 +359,6 @@ function syncAllHud() {
   evoBadge.textContent = evoReady;
   evoBadge.classList.toggle('hidden', evoReady === 0 || sim.phase === 'battle');
 
-  // Trade Ready Badge
   if (sim.config.trade) {
     let readyCount = 0;
     for (const offer of sim.tradeOffers) {
@@ -319,14 +369,12 @@ function syncAllHud() {
     tb.classList.toggle('hidden', readyCount === 0);
   }
 
-  // Pokeball Hunt Alerts
-  const hasBall = Boolean(sim.config.hunt && sim.pokeball && sim.pokeball.active);
+  const hasBall = Boolean(sim.config.hunt && sim.relicOrb && sim.relicOrb.active);
   $('chip-ball-dot').classList.toggle('hidden', !hasBall);
   $('minimap-ball-ping').classList.toggle('hidden', !hasBall);
   $('btn-hunt-radar').classList.toggle('has-ball', hasBall);
-  $('hunt-radar-label').textContent = hasBall ? '寻球!' : '寻球猎手';
+  $('hunt-radar-label').textContent = hasBall ? '魂匣!' : '秘境魂匣';
 
-  // Camera buttons & Spectate banner
   const leftIdx = sim.getLeftNeighborIdx(0);
   const rightIdx = sim.getRightNeighborIdx(0);
   $('btn-cam-home').classList.toggle('active', viewState.camMode === 'lane' && viewState.viewLaneIdx === 0);
@@ -338,7 +386,7 @@ function syncAllHud() {
   $('spectate-banner').classList.toggle('hidden', !spectating);
   if (spectating) {
     if (viewState.camMode === 'plaza') {
-      $('spectate-text').textContent = '中央遗迹广场 · 7格交易亭';
+      $('spectate-text').textContent = '中央遗迹广场 · 7格融合祭坛';
     } else {
       const vp = sim.players[viewState.viewLaneIdx];
       const rel = vp.idx === leftIdx ? '(左邻攻我)' : (vp.idx === rightIdx ? '(右邻目标)' : '');
@@ -348,7 +396,6 @@ function syncAllHud() {
 
   renderSelectedUnitBar();
 
-  // Live refresh whichever bottom sheet is open
   if (!$('drawer-army').classList.contains('hidden')) renderArmySheet();
   if (!$('drawer-trade').classList.contains('hidden')) renderTradeSheet();
   if (!$('drawer-berry').classList.contains('hidden')) renderBerrySheet();
@@ -377,10 +424,11 @@ function renderSelectedUnitBar() {
   unitView.classList.remove('hidden');
 
   const def = UNITS[u.typeId];
+  const rInfo = ROW_INFO[def.row] || ROW_INFO.mid;
   $('sel-portrait').src = getSpriteUrlForUnit(def);
   $('sel-name').textContent = `${def.legendary ? '★' : ''}${def.name} Lv.${def.lvl}`;
   $('sel-types').innerHTML = makeElBadge(def.atk);
-  $('sel-stats').textContent = `HP ${u.maxHp.toLocaleString()} · DPS ${def.dps} · 射程${def.range}`;
+  $('sel-stats').textContent = `${rInfo.icon}${rInfo.short}·${def.roleTag} | 【${def.skillName}】拖动可调站位`;
 
   const actCol = $('sel-actions');
   actCol.innerHTML = '';
@@ -460,11 +508,11 @@ function renderArmySheet() {
     }).join(' · ');
     $('army-threat-bar').textContent = `左邻主力：${summary}`;
   } else {
-    $('army-threat-bar').textContent = `出战 ${h.owned.length} 只 · 同类自动合并批量升级`;
+    $('army-threat-bar').textContent = `出战 ${h.owned.length} 只 · 点选卡片可按站位批量进阶`;
   }
 
   if (h.owned.length === 0) {
-    list.innerHTML = `<div style="padding:24px;text-align:center;color:#7c8fa8;font-size:12px;">暂无出战精灵，点击上方野生园精灵捕捉吧！</div>`;
+    list.innerHTML = `<div style="padding:24px;text-align:center;color:#7c8fa8;font-size:12px;">暂无出战灵兽，点击上方野生园灵兽契约吧！</div>`;
     return;
   }
 
@@ -483,10 +531,10 @@ function renderArmySheet() {
 
   for (const [typeId, arr] of sorted) {
     const def = UNITS[typeId];
+    const rInfo = ROW_INFO[def.row] || ROW_INFO.mid;
     const nid = def.next[0];
     const nd = nid ? UNITS[nid] : null;
     const canOne = Boolean(nd && h.gold >= nd.cost && sim.phase === 'prep');
-    const batchCost = nd ? nd.cost * arr.length : 0;
     const card = document.createElement('div');
     card.className = `army-card${canOne ? ' can-evo' : ''}`;
     card.innerHTML = `
@@ -498,7 +546,7 @@ function renderArmySheet() {
             ${arr.length > 1 ? `<span class="army-count-pill">×${arr.length}</span>` : ''}
             ${makeElBadge(def.atk)}
           </div>
-          <div class="trade-need">HP ${def.hp.toLocaleString()} · DPS ${def.dps}${nd ? ` → Lv.${nd.lvl}` : ' · 满阶'}</div>
+          <div class="trade-need">${rInfo.icon}${rInfo.short}·<b>${def.skillName}</b> | HP ${def.hp.toLocaleString()} · DPS ${def.dps}</div>
         </div>
       </div>
       <div class="army-card-btns">
@@ -524,7 +572,7 @@ function renderTradeSheet() {
   list.innerHTML = '';
   const atBtn = $('btn-auto-trade');
   atBtn.classList.toggle('on', sim.autoTrade);
-  atBtn.textContent = sim.autoTrade ? '自动 -ta 开' : '自动 -ta 关';
+  atBtn.textContent = sim.autoTrade ? '自动融合 开' : '自动融合 关';
 
   sim.tradeOffers.forEach((offer, idx) => {
     const targetDef = UNITS[offer.getId];
@@ -539,14 +587,13 @@ function renderTradeSheet() {
         <div class="trade-card-left">
           <div class="trade-target">
             <span>#${idx + 1} ${targetDef.name} Lv.${targetDef.lvl}</span>
-            ${offer.isLegend ? '<span class="legend-star">★神兽</span>' : ''}
             ${makeElBadge(targetDef.atk)}
           </div>
-          <div class="trade-need">需持有：<b>${offer.giveZh}</b> · DPS ${targetDef.dps}</div>
+          <div class="trade-need">需：<b>${offer.giveZh}</b> → 【${targetDef.skillName}】DPS ${targetDef.dps}</div>
         </div>
       </div>
       <button class="trade-btn${ready ? ' ready' : ''}" ${ready ? '' : 'disabled'}>
-        ${match ? (sim.phase === 'prep' ? '立即交易' : '波间可换') : '未拥有'}
+        ${match ? (sim.phase === 'prep' ? '立即融合' : '波间可换') : '未拥有'}
       </button>
     `;
     const btn = card.querySelector('.trade-btn');
@@ -592,7 +639,7 @@ function renderBerrySheet() {
         <div class="tech-desc">${t.desc}</div>
       </div>
       <button class="mini-gold-btn" ${maxed || h.berry < cost ? 'disabled' : ''}>
-        ${maxed ? '满级' : `${cost}树果`}
+        ${maxed ? '满级' : `${cost}灵果`}
       </button>
     `;
     const btn = card.querySelector('button');
@@ -649,7 +696,7 @@ function renderScoreboardSheet() {
   }
 }
 
-// ==================== 5. WILD POPUP (Clamped Inside Stage!) ====================
+// ==================== 5. WILD POPUP (Shows Exact Role + Skill Immediately!) ====================
 
 function showWildPopup(w) {
   viewState.selectedWildId = w.uid;
@@ -658,13 +705,14 @@ function showWildPopup(w) {
   $('wp-portrait').src = getSpriteUrlForUnit(def);
   $('wp-name').textContent = `${def.legendary ? '★ ' : ''}${def.name}`;
   $('wp-types').innerHTML = `${makeElBadge(def.atk)}${def.def !== def.atk ? makeElBadge(def.def, '防') : ''}`;
-  $('wp-stats').textContent = `HP ${def.hp} · DPS ${def.dps} · 射程 ${def.range}`;
-  $('wp-traits').innerHTML = makeTraitChips(def.traits);
+  $('wp-role-row').innerHTML = makeRowBadge(def.row, def.roleTag);
+  $('wp-stats').textContent = `HP ${def.hp} · DPS ${def.dps} · 射程${def.range} · 护甲${def.armor}`;
+  $('wp-skill-box').innerHTML = `<b>【${def.skillName}】</b>${def.skillDesc}`;
 
   const catchBtn = $('btn-catch-wild');
   const legendBlocked = def.legendary && sim.human.hasLegendary;
   catchBtn.disabled = legendBlocked || sim.human.gold < def.catchCost;
-  catchBtn.textContent = legendBlocked ? '神兽位已满' : `捕捉 ${def.catchCost}G (${def.catchRate}%)`;
+  catchBtn.textContent = legendBlocked ? '神印已满 (1/1)' : `契约 ${def.catchCost}G (${def.catchRate}%)`;
 
   $('wild-popup').classList.remove('hidden');
   positionWildPopup(w);
@@ -677,13 +725,13 @@ function positionWildPopup(w) {
   const sw = stage.clientWidth;
   const sh = stage.clientHeight;
   const pt = renderer.worldToScreen(w.x, w.y);
-  const pw = pop.offsetWidth || 256;
-  const ph = pop.offsetHeight || 112;
+  const pw = pop.offsetWidth || 276;
+  const ph = pop.offsetHeight || 152;
   let left = pt.x - pw * 0.5;
-  let top = pt.y - ph - 34;
-  if (top < 42) top = pt.y + 34;
-  left = Math.max(10, Math.min(sw - pw - 10, left));
-  top = Math.max(40, Math.min(sh - ph - 10, top));
+  let top = pt.y - ph - 32;
+  if (top < 42) top = pt.y + 32;
+  left = Math.max(8, Math.min(sw - pw - 8, left));
+  top = Math.max(38, Math.min(sh - ph - 8, top));
   pop.style.left = `${left}px`;
   pop.style.top = `${top}px`;
 }
@@ -707,7 +755,6 @@ function setCamera(camMode, laneIdx = 0) {
 function wireGameControls() {
   $('sheet-backdrop').addEventListener('click', () => { sfx.click(); closeAllSheets(); });
 
-  // Top Bar
   $('btn-skip-prep').addEventListener('click', () => { sfx.click(); sim.skipPrep(); });
   $('btn-speed').addEventListener('click', () => {
     sfx.click();
@@ -716,7 +763,6 @@ function wireGameControls() {
   });
   $('btn-top-menu').addEventListener('click', () => { sfx.click(); openSheet('drawer-menu', null); });
 
-  // Corner Chips & Minimap Panel
   $('btn-toggle-scoreboard').addEventListener('click', () => {
     sfx.click();
     openSheet('drawer-scoreboard', null, renderScoreboardSheet);
@@ -746,7 +792,6 @@ function wireGameControls() {
     $('minimap-panel').classList.remove('open');
   });
 
-  // Bottom 5-Button Bar
   $('btn-open-army').addEventListener('click', () => { sfx.click(); openSheet('drawer-army', 'btn-open-army', renderArmySheet); });
   $('btn-open-finder').addEventListener('click', () => { sfx.click(); openSheet('drawer-finder', 'btn-open-finder', renderFinderSheet); });
   $('btn-open-berry').addEventListener('click', () => { sfx.click(); openSheet('drawer-berry', 'btn-open-berry', renderBerrySheet); });
@@ -757,7 +802,6 @@ function wireGameControls() {
     syncAllHud();
   });
 
-  // Army Sheet Toolbar
   $('btn-army-weakest').addEventListener('click', () => sim.evolveAllAffordable('weakest'));
   $('btn-army-carry').addEventListener('click', () => sim.evolveAllAffordable('carry'));
   $('btn-army-arrange').addEventListener('click', () => { sim.autoArrangeFormation(); closeAllSheets(); });
@@ -768,7 +812,6 @@ function wireGameControls() {
     renderArmySheet();
   });
 
-  // Trade & Berry actions
   $('btn-auto-trade').addEventListener('click', () => {
     sfx.click();
     sim.autoTrade = !sim.autoTrade;
@@ -776,7 +819,7 @@ function wireGameControls() {
   });
   $('btn-hire-harvester').addEventListener('click', () => sim.hireHarvester());
 
-  // Menu Sheet actions
+  $('btn-menu-codex').addEventListener('click', () => { sfx.click(); closeAllSheets(); renderCodexModal(); $('modal-codex').classList.remove('hidden'); });
   $('btn-menu-types').addEventListener('click', () => { sfx.click(); closeAllSheets(); $('modal-types').classList.remove('hidden'); });
   $('btn-menu-arrange').addEventListener('click', () => { closeAllSheets(); sim.autoArrangeFormation(); });
   $('btn-mute').addEventListener('click', () => { toggleMute(); });
@@ -788,7 +831,6 @@ function wireGameControls() {
     $('lobby-screen').classList.add('active');
   });
 
-  // Wild Popup actions
   $('btn-close-wild').addEventListener('click', () => { sfx.click(); hideWildPopup(); });
   $('btn-catch-wild').addEventListener('click', () => {
     if (!viewState.selectedWildId) return;
@@ -801,21 +843,19 @@ function wireGameControls() {
     hideWildPopup();
   });
 
-  // Hunt Radar Button
   $('btn-hunt-radar').addEventListener('click', () => {
     closeAllSheets();
-    if (!sim.pokeball || !sim.pokeball.active) {
-      showBroadcast('本回合精灵球已被捕获，请等待下波刷新');
+    if (!sim.relicOrb || !sim.relicOrb.active) {
+      showBroadcast('本回合秘境魂匣已被夺取，请等待下波刷新');
       return;
     }
     sfx.click();
-    sim.pokeball.revealed = true;
-    if (sim.pokeball.zone === 'plaza') setCamera('plaza');
-    else setCamera('lane', parseInt(sim.pokeball.zone.replace('lane_', ''), 10) || 0);
-    showBroadcast('🎯 已锁定隐藏精灵球！点击红圈即可捕获');
+    sim.relicOrb.revealed = true;
+    if (sim.relicOrb.zone === 'plaza') setCamera('plaza');
+    else setCamera('lane', parseInt(sim.relicOrb.zone.replace('lane_', ''), 10) || 0);
+    showBroadcast('🔮 已锁定隐藏秘境魂匣！点击红圈即可夺取');
   });
 
-  // Game Over actions
   $('btn-go-remake').addEventListener('click', () => { sfx.click(); startMatch(); });
   $('btn-go-lobby').addEventListener('click', () => {
     sfx.click();
@@ -824,24 +864,22 @@ function wireGameControls() {
     $('lobby-screen').classList.add('active');
   });
 
-  // Keyboard shortcut (Desktop convenience)
   window.addEventListener('keydown', e => {
     if (!sim || !$('game-screen').classList.contains('active')) return;
-    if (e.key === 'ArrowUp' && sim.pokeball && sim.pokeball.active) $('btn-hunt-radar').click();
+    if (e.key === 'ArrowUp' && sim.relicOrb && sim.relicOrb.active) $('btn-hunt-radar').click();
   });
 
-  // Canvas Touch / Mouse Interaction (Generous 44px touch targets for mobile fingers!)
   const canvas = $('game-canvas');
   canvas.addEventListener('pointerdown', e => {
     if (!sim) return;
     const pt = renderer.screenToWorld(e.clientX, e.clientY);
 
-    // 1. Hidden Pokeball tap (any zone)
-    if (sim.pokeball && sim.pokeball.active) {
-      const inZone = (viewState.camMode === 'plaza' && sim.pokeball.zone === 'plaza') ||
-                     (viewState.camMode === 'lane' && sim.pokeball.zone === `lane_${viewState.viewLaneIdx}`);
-      if (inZone && Math.hypot(pt.x - sim.pokeball.x, pt.y - sim.pokeball.y) <= 46) {
-        sim.claimPokeballByHuman();
+    // 1. Hidden Relic Soul Orb tap
+    if (sim.relicOrb && sim.relicOrb.active) {
+      const inZone = (viewState.camMode === 'plaza' && sim.relicOrb.zone === 'plaza') ||
+                     (viewState.camMode === 'lane' && sim.relicOrb.zone === `lane_${viewState.viewLaneIdx}`);
+      if (inZone && Math.hypot(pt.x - sim.relicOrb.x, pt.y - sim.relicOrb.y) <= 46) {
+        sim.claimRelicOrbByHuman();
         return;
       }
     }
@@ -858,7 +896,7 @@ function wireGameControls() {
       }
     }
 
-    // 3. Wild Pokemon tap (Upper Pen)
+    // 3. Wild Creature tap (Upper Pen)
     let bestWild = null;
     let bestWDist = 44;
     for (const w of sim.human.wilds) {
@@ -880,7 +918,7 @@ function wireGameControls() {
       return;
     }
 
-    // 4. Owned Pokemon tap / double-tap evolve / drag formation (Lower Arena)
+    // 4. Owned Creature tap / double-tap evolve / drag formation (Lower Arena)
     if (sim.phase === 'prep') {
       let bestOwned = null;
       let bestODist = 46;
@@ -939,14 +977,14 @@ function showBroadcast(msg) {
 }
 
 function showGameOver(won, rank) {
-  $('go-title').textContent = won ? '🏆 荣耀夺冠 · 唯一幸存者！' : `☠ 防线陷落 · 第 ${rank} 名`;
+  $('go-title').textContent = won ? '🏆 荣耀夺冠 · 暗渊主宰！' : `☠ 防线陷落 · 第 ${rank} 名`;
   $('go-desc').textContent = won
     ? `你在【${MODE_LABELS[sim.config.mode]}】中击败了全部对手，坚守至第 ${sim.wave} 波！`
-    : `你在第 ${sim.wave} 波防线崩溃，调整属性克制、前排肉盾/自爆或交易阵容再战！`;
+    : `你在第 ${sim.wave} 波防线崩溃，合理搭配前排反冻/护盾、中排雷网与后排治疗再战！`;
   $('go-stats').innerHTML = `
     <div class="go-stat-box"><div class="go-stat-val">第 ${sim.wave} 波</div><div class="go-stat-lbl">坚持波次</div></div>
-    <div class="go-stat-box"><div class="go-stat-val">${sim.totalCaught} 只</div><div class="go-stat-lbl">累计捕获</div></div>
-    <div class="go-stat-box"><div class="go-stat-val">${sim.pokeballsFound} 球 / ${sim.totalTrades} 换</div><div class="go-stat-lbl">寻球 / 交易</div></div>
+    <div class="go-stat-box"><div class="go-stat-val">${sim.totalCaught} 只</div><div class="go-stat-lbl">累计契约</div></div>
+    <div class="go-stat-box"><div class="go-stat-val">${sim.relicsFound} 匣 / ${sim.totalTrades} 融</div><div class="go-stat-lbl">魂匣 / 融合</div></div>
   `;
   $('modal-gameover').classList.remove('hidden');
 }

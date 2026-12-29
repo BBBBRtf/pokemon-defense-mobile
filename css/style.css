@@ -1282,3 +1282,102 @@ html, body {
   .wave-chip { padding: 4px 10px; }
   .wc-wave, .wc-timer { font-size: 13px; }
 }
+
+
+/* ==================== ORIGINAL CREATURE ROLE, SKILL & CODEX STYLES ==================== */
+.wild-popup {
+  width: min(296px, calc(100% - 16px));
+}
+.wp-role-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+}
+.row-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.role-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(242, 207, 124, 0.14);
+  border: 1px solid rgba(242, 207, 124, 0.36);
+  color: var(--gold-hi);
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.wp-skill-box {
+  margin-top: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: rgba(14, 24, 38, 0.9);
+  border: 1px solid rgba(114, 239, 221, 0.28);
+  color: #dbeafe;
+  font-size: 11px;
+  line-height: 1.42;
+}
+.wp-skill-box b {
+  color: #ffe082;
+}
+
+/* Original 38-Family Creature Codex Modal */
+.codex-modal-card {
+  width: min(560px, 94vw);
+  max-height: 84dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.codex-list {
+  max-height: 62dvh;
+  padding: 8px 12px 14px;
+}
+.codex-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: rgba(18, 28, 42, 0.88);
+  border: 1px solid rgba(108, 132, 166, 0.28);
+}
+.codex-card.legend {
+  border-color: rgba(216, 148, 255, 0.58);
+  background: linear-gradient(135deg, rgba(46, 22, 68, 0.82), rgba(16, 22, 36, 0.92));
+}
+.codex-info {
+  flex: 1;
+  min-width: 0;
+}
+.codex-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+.codex-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--gold-hi);
+}
+.codex-skill {
+  font-size: 11px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+.codex-skill b {
+  color: #7dd3fc;
+}
