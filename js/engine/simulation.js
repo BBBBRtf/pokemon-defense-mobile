@@ -34,8 +34,8 @@ import {
   stepVfxList,
 } from './vfx.js';
 
-const AI_NAMES = [
-  '我方契约师', '暗影猎手', '雷霆领主', '霜寒领主', '炎魔战神',
+const AI_RIVAL_NAMES = [
+  '熔岩领主', '暗影猎手', '雷霆领主', '霜寒领主', '炎魔战神',
   '虚空行者', '苍龙骑士', '深渊术士', '苍翠贤者', '血刃统帅',
 ];
 
@@ -57,6 +57,12 @@ function pickWeighted(pool) {
 
 export class GameSimulation {
   constructor(config, callbacks = {}) {
+    const rawSeat = config.seat;
+    const resolvedSeat = rawSeat === 'random'
+      ? randInt(0, 9)
+      : Math.max(0, Math.min(9, Number.isFinite(Number(rawSeat)) ? Math.floor(Number(rawSeat)) : 0));
+
+    this.humanIdx = resolvedSeat;
     this.config = {
       mode: config.mode || 'fast_duel',       // 'survival' | 'fast_duel' | 'duel'
       income: Number(config.income || 300),   // 150 | 200 | 250 | 300
@@ -64,6 +70,7 @@ export class GameSimulation {
       pace: config.pace || 'average',         // 'slow' | 'average' | 'fast' | 'super_fast'
       megaAltar: config.megaAltar !== false && config.trade !== false,
       hunt: config.hunt !== false,
+      seat: resolvedSeat,                     // 0..9 player arena / biome seat
     };
     this.cb = callbacks;
 
@@ -135,30 +142,32 @@ export class GameSimulation {
     if (this.config.megaAltar) this._rotateMegaAltar();
     if (this.config.hunt) this._spawnMysticEgg();
 
-    for (let i = 1; i < 10; i++) {
-      this._runAIPrep(this.players[i], true);
+    for (const p of this.players) {
+      if (!p.isHuman) this._runAIPrep(p, true);
     }
 
+    const hb = this.human.biome;
     this._broadcast(
       this.config.mode === 'fast_duel'
-        ? `🔥 极速开局！双指可拉小查看全图10大场景与寻蛋，第10波起中央法阵每波向全图派出更强霸主！`
-        : `🔥 战局开启！可自由缩放全图观察对手与寻蛋，升满Lv.100且命中本波7格祭坛即可🌟超级进化！`
+        ? `🔥 已降临 P${this.humanIdx + 1}【${hb.name}】！双指可拉小看全图10大场景与寻蛋，第10波起全图霸主来袭！`
+        : `🔥 已降临 P${this.humanIdx + 1}【${hb.name}】！可自由缩放全图观察对手与寻蛋，升满Lv.100命中祭坛可🌟超进！`
     );
   }
 
   _createPlayer(idx) {
+    const isHuman = idx === this.humanIdx;
     const aiPrefA = ELEMENT_CYCLE[(idx * 2) % 7];
     const aiPrefB = ELEMENT_CYCLE[(idx * 2 + 3) % 7];
     const p = {
       idx,
-      name: AI_NAMES[idx],
+      name: isHuman ? '我方契约师' : AI_RIVAL_NAMES[idx],
       biome: PLAYER_BIOMES[idx],
-      isHuman: idx === 0,
+      isHuman,
       dead: false,
       lives: this.config.lives,
       gold: this.startGold,
       hasLegendary: false,
-      finders: idx === 0 ? ['random', 'random'] : [aiPrefA, aiPrefB],
+      finders: isHuman ? ['random', 'random'] : [aiPrefA, aiPrefB],
       wilds: [],
       owned: [],
       clones: [],
@@ -171,11 +180,11 @@ export class GameSimulation {
       waveBountyEarned: 0,
       waveStats: new Map(),
     };
-    this._spawnWildsForPlayer(p, this.startWilds, idx === 0);
+    this._spawnWildsForPlayer(p, this.startWilds, isHuman);
     return p;
   }
 
-  get human() { return this.players[0]; }
+  get human() { return this.players[this.humanIdx]; }
 
   getLeftNeighborIdx(idx) {
     for (let step = 1; step < 10; step++) {
@@ -284,7 +293,7 @@ export class GameSimulation {
   _rotateMegaAltar() {
     // Check if human owns any Lv.100 MAX elite so it can immediately enter its element's pedestal pool
     const humanMaxIds = new Set(
-      (this.players[0]?.owned || [])
+      (this.human?.owned || [])
         .map(u => u.typeId)
         .filter(id => UNITS[id]?.isMaxNormal)
     );
@@ -989,8 +998,8 @@ export class GameSimulation {
       const d = UNITS[id];
       return d ? [{ el: d.def, count: Math.min(34, 12 + Math.floor(this.wave * 1.3)) }] : [];
     }
-    const leftP = this.players[this.getLeftNeighborIdx(0)];
-    if (!leftP || leftP.idx === 0) return [];
+    const leftP = this.players[this.getLeftNeighborIdx(this.humanIdx)];
+    if (!leftP || leftP.idx === this.humanIdx) return [];
     const counts = {};
     for (const u of leftP.owned) {
       const d = UNITS[u.typeId];
@@ -1223,7 +1232,7 @@ export class GameSimulation {
       const baseDef = UNITS[SURVIVAL_WAVES[waveIdx]] || UNITS.ember_hound_1;
       this._broadcast(`⚔ 第 ${this.wave} 波来袭！【${baseDef.name} Lv.${baseDef.lvl}】蜂拥进攻！`);
     } else {
-      const leftP = this.players[this.getLeftNeighborIdx(0)];
+      const leftP = this.players[this.getLeftNeighborIdx(this.humanIdx)];
       this._broadcast(`⚔ 第 ${this.wave} 波开战！【${leftP.name}】派出 ${this.human.enemies.length} 只镜像军团进攻！`);
     }
 

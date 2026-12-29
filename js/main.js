@@ -39,17 +39,9 @@ function initTelegramMiniApp() {
   } catch { /* ignore outside Telegram */ }
 }
 
-const LOBBY_NAMES = [
-  { name: '我方', role: 'P1 熔岩黑曜域', me: true },
-  { name: '暗影猎手', role: 'P2 极地冰川殿' },
-  { name: '雷霆领主', role: 'P3 幽翠古林遗' },
-  { name: '霜寒领主', role: 'P4 虚空星渊坛' },
-  { name: '炎魔战神', role: 'P5 黄金沙漠庙' },
-  { name: '虚空行者', role: 'P6 绯枫秋壑寨' },
-  { name: '苍龙骑士', role: 'P7 腐毒沼泽窟' },
-  { name: '深渊术士', role: 'P8 樱岚晶窟境' },
-  { name: '苍翠贤者', role: 'P9 钢铁雷霆堡' },
-  { name: '血刃统帅', role: 'P10 沧溟珊瑚宫' },
+const AI_RIVAL_NAMES = [
+  '熔岩领主', '暗影猎手', '雷霆领主', '霜寒领主', '炎魔战神',
+  '虚空行者', '苍龙骑士', '深渊术士', '苍翠贤者', '血刃统帅',
 ];
 
 const MODE_LABELS = {
@@ -78,6 +70,7 @@ const lobbyConfig = {
   pace: 'average',
   megaAltar: true,
   hunt: true,
+  seat: 0, // 0..9 or 'random'
 };
 
 let sim = null;
@@ -106,6 +99,121 @@ function updateHomeSummary() {
   const txt = `收入${lobbyConfig.income} · ${lobbyConfig.lives}命 · ${PACE_LABELS[lobbyConfig.pace]} · ${lobbyConfig.megaAltar ? '超进祭坛开' : '超进祭坛关'} · ${lobbyConfig.hunt ? '寻蛋开' : '寻蛋关'}`;
   $('home-rules-summary').textContent = txt;
   $('mode-summary').textContent = MODE_SUMMARIES[lobbyConfig.mode];
+
+  const isRandom = lobbyConfig.seat === 'random';
+  const badgeEl = $('home-seat-badge');
+  const subEl = $('home-seat-sub');
+  const thumbEl = $('home-area-thumb');
+  const titleEl = $('home-area-title');
+  const areaSubEl = $('home-area-sub');
+
+  if (isRandom) {
+    if (badgeEl) {
+      badgeEl.textContent = '🎲';
+      badgeEl.style.background = 'linear-gradient(135deg, #9333ea, #d97706)';
+    }
+    if (subEl) subEl.textContent = '随机秘境区域 · 点此切换';
+    if (thumbEl) {
+      thumbEl.style.backgroundImage = 'linear-gradient(135deg, #7e22ce, #c2410c)';
+      thumbEl.style.borderColor = '#e879f9';
+      thumbEl.textContent = '🎲';
+    }
+    if (titleEl) titleEl.textContent = '出生区域：随机秘境（P1–P10）';
+    if (areaSubEl) areaSubEl.textContent = '开局随机分配 10 大独立地貌场景之一';
+  } else {
+    const idx = Math.max(0, Math.min(9, Number(lobbyConfig.seat) || 0));
+    const biome = PLAYER_BIOMES[idx];
+    const leftIdx = (idx + 9) % 10;
+    const rightIdx = (idx + 1) % 10;
+    if (badgeEl) {
+      badgeEl.textContent = `P${idx + 1}`;
+      badgeEl.style.background = PLAYER_COLORS[idx];
+    }
+    if (subEl) subEl.textContent = `出生区：${biome.name} · 点此选区`;
+    if (thumbEl) {
+      thumbEl.style.backgroundImage = `url('assets/bg/biomes/${biome.key}.jpg')`;
+      thumbEl.style.borderColor = biome.accent;
+      thumbEl.textContent = '';
+    }
+    if (titleEl) titleEl.textContent = `出生区域：P${idx + 1} ${biome.name}`;
+    if (areaSubEl) {
+      areaSubEl.textContent = lobbyConfig.mode === 'survival'
+        ? `无尽生存 · 独守 P${idx + 1} ${biome.name} 秘境战场`
+        : `防左邻 P${leftIdx + 1}(${PLAYER_BIOMES[leftIdx].name}) · 攻右邻 P${rightIdx + 1}(${PLAYER_BIOMES[rightIdx].name})`;
+    }
+  }
+}
+
+function renderSeatPicker() {
+  const topRow = $('seats-top');
+  const botRow = $('seats-bottom');
+  if (!topRow || !botRow) return;
+  topRow.innerHTML = '';
+  botRow.innerHTML = '';
+
+  const isRandom = lobbyConfig.seat === 'random';
+  const curIdx = isRandom ? -1 : Math.max(0, Math.min(9, Number(lobbyConfig.seat) || 0));
+  const leftIdx = isRandom ? -1 : (curIdx + 9) % 10;
+  const rightIdx = isRandom ? -1 : (curIdx + 1) % 10;
+
+  PLAYER_BIOMES.forEach((biome, i) => {
+    const isMe = i === curIdx;
+    const isLeft = !isRandom && i === leftIdx;
+    const isRight = !isRandom && i === rightIdx;
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', String(isMe));
+    card.dataset.seat = String(i);
+    card.className = `seat-card${isMe ? ' me' : ''}${isLeft ? ' neighbor-left' : ''}${isRight ? ' neighbor-right' : ''}`;
+
+    let tagClass = '';
+    let tagText = AI_RIVAL_NAMES[i];
+    if (isMe) {
+      tagClass = 'me';
+      tagText = '★我方';
+    } else if (isLeft && lobbyConfig.mode !== 'survival') {
+      tagClass = 'left';
+      tagText = '←攻我';
+    } else if (isRight && lobbyConfig.mode !== 'survival') {
+      tagClass = 'right';
+      tagText = '我攻→';
+    }
+
+    card.innerHTML = `
+      <img class="seat-bg" src="assets/bg/biomes/${biome.key}.jpg" alt="" />
+      <span class="seat-scrim" aria-hidden="true"></span>
+      <div class="seat-badge" style="background:${PLAYER_COLORS[i]}">P${i + 1}</div>
+      <div class="seat-biome">${biome.name}</div>
+      <div class="seat-tag ${tagClass}">${tagText}</div>
+    `;
+    card.addEventListener('click', () => {
+      sfx.click();
+      lobbyConfig.seat = i;
+      renderSeatPicker();
+      updateHomeSummary();
+    });
+    (i < 5 ? topRow : botRow).appendChild(card);
+  });
+
+  const sub = $('seats-modal-sub');
+  if (sub) {
+    if (isRandom) {
+      sub.textContent = '已选【🎲 随机区域】· 点击任意秘境卡片可指定出生位置';
+    } else {
+      const meBiome = PLAYER_BIOMES[curIdx];
+      const lBiome = PLAYER_BIOMES[leftIdx];
+      const rBiome = PLAYER_BIOMES[rightIdx];
+      sub.textContent = `已选 P${curIdx + 1}【${meBiome.name}】· 防左邻 P${leftIdx + 1}(${lBiome.name}) / 攻右邻 P${rightIdx + 1}(${rBiome.name})`;
+    }
+  }
+
+  const randBtn = $('btn-seat-random');
+  if (randBtn) {
+    randBtn.classList.toggle('active', isRandom);
+    randBtn.setAttribute('aria-pressed', String(isRandom));
+  }
 }
 
 function makeElBadge(elKey, prefix = '') {
@@ -188,21 +296,7 @@ function renderCodexModal() {
 
 function initLobby() {
   initTelegramMiniApp();
-
-  const topRow = $('seats-top');
-  const botRow = $('seats-bottom');
-  topRow.innerHTML = '';
-  botRow.innerHTML = '';
-  LOBBY_NAMES.forEach((s, i) => {
-    const card = document.createElement('div');
-    card.className = `seat-card${s.me ? ' me' : ''}`;
-    card.innerHTML = `
-      <div class="seat-badge" style="background:${PLAYER_COLORS[i]}">P${i + 1}</div>
-      <div class="seat-name">${s.name}</div>
-      <div class="seat-role">${s.role}</div>
-    `;
-    (i < 5 ? topRow : botRow).appendChild(card);
-  });
+  renderSeatPicker();
 
   document.querySelectorAll('.mode-card').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -210,6 +304,7 @@ function initLobby() {
       document.querySelectorAll('.mode-card').forEach(b => b.classList.remove('active'));
       btn.classList.add('active');
       lobbyConfig.mode = btn.dataset.val;
+      renderSeatPicker();
       updateHomeSummary();
     });
   });
@@ -241,9 +336,26 @@ function initLobby() {
   wireSwitch('toggle-altar', 'megaAltar');
   wireSwitch('toggle-hunt', 'hunt');
 
+  const openAreaModal = () => {
+    sfx.click();
+    renderSeatPicker();
+    $('modal-seats').classList.remove('hidden');
+  };
+
   $('btn-open-rules').addEventListener('click', () => { sfx.click(); $('modal-rules').classList.remove('hidden'); });
   $('btn-rules-confirm').addEventListener('click', () => { sfx.click(); $('modal-rules').classList.add('hidden'); });
-  $('btn-open-seats-modal').addEventListener('click', () => { sfx.click(); $('modal-seats').classList.remove('hidden'); });
+  $('btn-open-seats-modal').addEventListener('click', openAreaModal);
+  $('btn-open-area-picker').addEventListener('click', openAreaModal);
+  $('btn-seat-random').addEventListener('click', () => {
+    sfx.click();
+    lobbyConfig.seat = 'random';
+    renderSeatPicker();
+    updateHomeSummary();
+  });
+  $('btn-seats-confirm').addEventListener('click', () => {
+    sfx.click();
+    $('modal-seats').classList.add('hidden');
+  });
   $('btn-open-type-guide').addEventListener('click', () => { sfx.click(); $('modal-types').classList.remove('hidden'); });
   $('btn-open-codex').addEventListener('click', () => { sfx.click(); renderCodexModal(); $('modal-codex').classList.remove('hidden'); });
   $('btn-lobby-mute').addEventListener('click', toggleMute);
@@ -315,9 +427,9 @@ function startMatch() {
     wireGameControls();
   }
   requestAnimationFrame(() => {
-    if (renderer) {
+    if (renderer && sim) {
       renderer.resize();
-      renderer.focusLane(0, true);
+      renderer.focusLane(sim.humanIdx, true);
       syncCameraUi();
     }
   });
@@ -370,6 +482,7 @@ function updateRealtimeClock() {
 
 function syncCameraUi() {
   if (!sim || !renderer) return;
+  const hIdx = sim.humanIdx;
   const isOverview = renderer.isNearFullWorld();
   const focus = renderer.getFocusedZone();
   const ratio = renderer.getZoomRatio();
@@ -398,13 +511,13 @@ function syncCameraUi() {
       : (bossActive ? '广场·霸主!' : '中央广场');
   }
 
-  const leftIdx = sim.getLeftNeighborIdx(0);
-  $('btn-cam-home').classList.toggle('active', focus.mode === 'lane' && focus.laneIdx === 0);
+  const leftIdx = sim.getLeftNeighborIdx(hIdx);
+  $('btn-cam-home').classList.toggle('active', focus.mode === 'lane' && focus.laneIdx === hIdx);
   $('btn-cam-left').classList.toggle('active', focus.mode === 'lane' && focus.laneIdx === leftIdx);
   $('btn-cam-plaza').classList.toggle('active', focus.mode === 'plaza');
   $('btn-cam-world').classList.toggle('active', isOverview);
 
-  const onHomeLane = focus.mode === 'lane' && focus.laneIdx === 0 && !isOverview;
+  const onHomeLane = focus.mode === 'lane' && focus.laneIdx === hIdx && !isOverview;
   const spectateBanner = $('spectate-banner');
   spectateBanner.classList.toggle('hidden', onHomeLane);
   if (!onHomeLane) {
@@ -416,13 +529,13 @@ function syncCameraUi() {
         : `中央遗迹广场 · 7格超进祭坛 & 第${sim.bossUnlockWave}波魔窟`;
     } else {
       const vp = sim.players[focus.laneIdx] || sim.human;
-      const rightIdx = sim.getRightNeighborIdx(0);
+      const rightIdx = sim.getRightNeighborIdx(hIdx);
       const rel = vp.idx === leftIdx ? '(左邻攻我)' : (vp.idx === rightIdx ? '(右邻目标)' : '');
       $('spectate-text').textContent = `侦察 P${vp.idx + 1} ${vp.name} · ${vp.biome.name} ${rel} · 兵力${vp.owned.length}`;
     }
   }
 
-  // Catch-All quick button when P0 lane is visible during prep
+  // Catch-All quick button when human lane is visible during prep
   const catchAllBtn = $('btn-catch-all');
   if (catchAllBtn) {
     const summary = onHomeLane && sim.phase === 'prep' ? sim.getCatchAllSummary() : { count: 0, totalCost: 0 };
@@ -451,9 +564,11 @@ function syncAllHud() {
   $('res-gold').textContent = h.gold.toLocaleString();
   $('res-legend').textContent = h.hasLegendary ? '1/1' : '0/1';
 
+  const rankDot = $('chip-rank-dot');
+  if (rankDot) rankDot.style.background = PLAYER_COLORS[sim.humanIdx];
   const aliveRank = 1 + sim.players.filter(p => !p.dead && p.lives > h.lives).length;
   const aliveCount = sim.players.filter(p => !p.dead).length;
-  $('chip-rank-text').textContent = `排名 #${aliveRank}/${aliveCount} · 10人榜`;
+  $('chip-rank-text').textContent = `P${sim.humanIdx + 1} · #${aliveRank}/${aliveCount} 榜`;
   const activeArmy = sim.phase === 'battle' ? h.clones.length : h.owned.length;
   $('chip-army-text').textContent = `我军 ${activeArmy} · 野生 ${h.wilds.length}`;
 
@@ -781,9 +896,10 @@ function renderFinderSheet() {
 function renderScoreboardSheet() {
   const list = $('scoreboard-list');
   list.innerHTML = '';
-  const leftIdx = sim.getLeftNeighborIdx(0);
-  const rightIdx = sim.getRightNeighborIdx(0);
-  const focus = renderer ? renderer.getFocusedZone() : { mode: 'lane', laneIdx: 0 };
+  const hIdx = sim.humanIdx;
+  const leftIdx = sim.getLeftNeighborIdx(hIdx);
+  const rightIdx = sim.getRightNeighborIdx(hIdx);
+  const focus = renderer ? renderer.getFocusedZone() : { mode: 'lane', laneIdx: hIdx };
   for (const p of sim.players) {
     const row = document.createElement('div');
     const isViewing = focus.mode === 'lane' && focus.laneIdx === p.idx;
@@ -840,8 +956,8 @@ function positionWildPopup(w) {
   const pop = $('wild-popup');
   const sw = stage.clientWidth;
   const sh = stage.clientHeight;
-  const r0 = LANE_RECTS[0];
-  const pt = renderer.worldToScreen(r0.x + w.x, r0.y + w.y);
+  const rH = LANE_RECTS[sim.humanIdx] || LANE_RECTS[0];
+  const pt = renderer.worldToScreen(rH.x + w.x, rH.y + w.y);
   const pw = pop.offsetWidth || 276;
   const ph = pop.offsetHeight || 156;
   let left = pt.x - pw * 0.5;
@@ -862,7 +978,7 @@ function hideWildPopup() {
 
 function focusLane(laneIdx) {
   hideWildPopup();
-  if (laneIdx !== 0) viewState.selectedOwnedId = null;
+  if (sim && laneIdx !== sim.humanIdx) viewState.selectedOwnedId = null;
   if (renderer) renderer.focusLane(laneIdx);
   syncAllHud();
 }
@@ -922,19 +1038,19 @@ function wireGameControls() {
   });
   $('btn-zoom-reset').addEventListener('click', () => {
     sfx.click();
-    focusLane(0);
+    focusLane(sim.humanIdx);
   });
   $('btn-zoom-world').addEventListener('click', () => {
     sfx.click();
-    if (renderer.isNearFullWorld()) focusLane(0);
+    if (renderer.isNearFullWorld()) focusLane(sim.humanIdx);
     else focusFullWorld();
   });
 
-  $('btn-cam-home').addEventListener('click', () => { sfx.click(); focusLane(0); $('minimap-panel').classList.remove('open'); });
-  $('btn-cam-left').addEventListener('click', () => { sfx.click(); focusLane(sim.getLeftNeighborIdx(0)); $('minimap-panel').classList.remove('open'); });
+  $('btn-cam-home').addEventListener('click', () => { sfx.click(); focusLane(sim.humanIdx); $('minimap-panel').classList.remove('open'); });
+  $('btn-cam-left').addEventListener('click', () => { sfx.click(); focusLane(sim.getLeftNeighborIdx(sim.humanIdx)); $('minimap-panel').classList.remove('open'); });
   $('btn-cam-plaza').addEventListener('click', () => { sfx.click(); focusPlaza(); $('minimap-panel').classList.remove('open'); });
   $('btn-cam-world').addEventListener('click', () => { sfx.click(); focusFullWorld(); $('minimap-panel').classList.remove('open'); });
-  $('btn-return-home').addEventListener('click', () => { sfx.click(); focusLane(0); });
+  $('btn-return-home').addEventListener('click', () => { sfx.click(); focusLane(sim.humanIdx); });
 
   $('minimap-canvas').addEventListener('pointerdown', e => {
     const rect = e.target.getBoundingClientRect();
@@ -963,14 +1079,14 @@ function wireGameControls() {
     sfx.click();
     closeAllSheets();
     const focus = renderer.getFocusedZone();
-    if (focus.mode === 'plaza' && !renderer.isNearFullWorld()) focusLane(0);
+    if (focus.mode === 'plaza' && !renderer.isNearFullWorld()) focusLane(sim.humanIdx);
     else focusPlaza();
   });
 
   $('btn-world-overview').addEventListener('click', () => {
     sfx.click();
     closeAllSheets();
-    if (renderer.isNearFullWorld()) focusLane(0);
+    if (renderer.isNearFullWorld()) focusLane(sim.humanIdx);
     else focusFullWorld();
   });
 
@@ -1077,7 +1193,7 @@ function wireGameControls() {
       }
     }
 
-    // 2. When NOT zoomed far out: direct world interactions (7 MEGA Pedestals, Hexagram Info, P0 Wilds & Owned)
+    // 2. When NOT zoomed far out: direct world interactions (7 MEGA Pedestals, Hexagram Info, Human Arena Wilds & Owned)
     if (!isOverview) {
       // 2a. 7 Rotating MEGA Pedestals in Central Plaza
       if (sim.config.megaAltar && sim.megaOffers.length === 7) {
@@ -1102,9 +1218,9 @@ function wireGameControls() {
         return;
       }
 
-      // 2c. Human Arena (P0) Interactions
+      // 2c. Human Arena Interactions (whichever biome seat P1..P10 the player chose!)
       const hit = worldPointToZone(pt.x, pt.y);
-      if (hit.laneIdx === 0) {
+      if (hit.laneIdx === sim.humanIdx) {
         const lx = hit.lx;
         const ly = hit.ly;
 
@@ -1206,9 +1322,9 @@ function wireGameControls() {
       const u = sim.human.owned.find(o => o.uid === viewState.draggingUid);
       if (!u) return;
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
-      const r0 = LANE_RECTS[0];
-      const lx = pt.x - r0.x;
-      const ly = pt.y - r0.y;
+      const rH = LANE_RECTS[sim.humanIdx] || LANE_RECTS[0];
+      const lx = pt.x - rH.x;
+      const ly = pt.y - rH.y;
       u.x = Math.max(ZONES.battleLeft + 24, Math.min(ZONES.battleRight - 24, lx));
       u.y = Math.max(ZONES.battleTop + 16, Math.min(ZONES.battleBottom - 16, ly));
       viewState.dragMoved = true;

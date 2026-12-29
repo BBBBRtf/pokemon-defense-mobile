@@ -458,12 +458,13 @@ export class GameRenderer {
     }
 
     // Crisp Colored Player Territory Border Frame
-    ctx.strokeStyle = laneIdx === 0 ? '#ffe066' : PLAYER_COLORS[laneIdx];
-    ctx.lineWidth = isOverview ? 8 : (laneIdx === 0 ? 4 : 2.5);
+    const isHumanLane = player.isHuman;
+    ctx.strokeStyle = isHumanLane ? '#ffe066' : PLAYER_COLORS[laneIdx];
+    ctx.lineWidth = isOverview ? 8 : (isHumanLane ? 4 : 2.5);
     ctx.strokeRect(1.5, 1.5, LANE_W - 3, LANE_H - 3);
 
     if (!isOverview) {
-      if (sim.phase === 'prep' && laneIdx === 0 && (viewState.draggingUid || viewState.selectedOwnedId)) {
+      if (sim.phase === 'prep' && isHumanLane && (viewState.draggingUid || viewState.selectedOwnedId)) {
         const activeUid = viewState.draggingUid || viewState.selectedOwnedId;
         const activeUnit = player.owned.find(o => o.uid === activeUid);
         const activeDef = activeUnit ? UNITS[activeUnit.typeId] : null;
@@ -484,7 +485,7 @@ export class GameRenderer {
     // Depth-sorted Stationary Animated Wild Creatures in Upper Wild Pen
     const sortedWilds = [...player.wilds].sort((a, b) => a.y - b.y);
     for (const w of sortedWilds) {
-      const isSelected = laneIdx === 0 && viewState.selectedWildId === w.uid;
+      const isSelected = isHumanLane && viewState.selectedWildId === w.uid;
       this._drawMonsterSprite(ctx, w, 'wild', isSelected, false, false, false, 1.0, isOverview);
     }
 
@@ -492,12 +493,12 @@ export class GameRenderer {
     if (sim.phase === 'prep') {
       const sortedOwned = [...player.owned].sort((a, b) => a.y - b.y);
       for (const u of sortedOwned) {
-        const isSel = laneIdx === 0 && viewState.selectedOwnedId === u.uid;
-        const isDrag = laneIdx === 0 && viewState.draggingUid === u.uid;
+        const isSel = isHumanLane && viewState.selectedOwnedId === u.uid;
+        const isDrag = isHumanLane && viewState.draggingUid === u.uid;
         const uDef = UNITS[u.typeId];
         const nextId = uDef?.next?.[0];
-        const canEvolve = Boolean(!isOverview && laneIdx === 0 && nextId && UNITS[nextId] && player.gold >= UNITS[nextId].cost);
-        const canMega = Boolean(!isOverview && laneIdx === 0 && uDef?.isMaxNormal && sim.getMegaOfferForUnit(u.typeId));
+        const canEvolve = Boolean(!isOverview && isHumanLane && nextId && UNITS[nextId] && player.gold >= UNITS[nextId].cost);
+        const canMega = Boolean(!isOverview && isHumanLane && uDef?.isMaxNormal && sim.getMegaOfferForUnit(u.typeId));
         this._drawMonsterSprite(ctx, u, 'ally', isSel, isDrag, canEvolve, canMega, 1.0, isOverview);
       }
     } else {

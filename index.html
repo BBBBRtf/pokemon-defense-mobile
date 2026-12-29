@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
   <link rel="icon" href="assets/sprites/relic_seal.png" type="image/png" />
-  <link rel="stylesheet" href="css/style.css?v=7" />
+  <link rel="stylesheet" href="css/style.css?v=8" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
@@ -17,13 +17,13 @@
       <div class="lobby-vignette"></div>
 
       <header class="home-topbar">
-        <div class="player-pill" id="btn-open-seats-modal">
-          <div class="player-avatar-ring">P1</div>
+        <button type="button" class="player-pill" id="btn-open-seats-modal" aria-label="选择出生区域与查看10人席位">
+          <div id="home-seat-badge" class="player-avatar-ring">P1</div>
           <div class="player-meta">
             <div id="home-player-name" class="player-title">暗渊契约师</div>
-            <div class="player-sub">10人房 · 点击查看席位</div>
+            <div id="home-seat-sub" class="player-sub">出生区：熔岩黑曜域 · 点此选区</div>
           </div>
-        </div>
+        </button>
         <div class="home-top-actions">
           <button id="btn-open-codex" class="circle-action-btn" title="灵兽图鉴与超进">
             <span>图鉴</span>
@@ -31,7 +31,7 @@
           <button id="btn-open-type-guide" class="circle-action-btn" title="8属性克制">
             <span>克制</span>
           </button>
-          <button id="btn-lobby-mute" class="circle-action-btn" title="音效">🔊</button>
+          <button id="btn-lobby-mute" class="circle-action-btn" title="音效" aria-label="切换音效">🔊</button>
         </div>
       </header>
 
@@ -57,6 +57,15 @@
             <span class="mc-desc">650金 · 经典节奏</span>
           </button>
         </div>
+
+        <button type="button" id="btn-open-area-picker" class="area-picker-pill">
+          <span id="home-area-thumb" class="area-thumb" aria-hidden="true"></span>
+          <span class="area-pill-meta">
+            <span id="home-area-title" class="area-pill-title">出生区域：P1 熔岩黑曜域</span>
+            <span id="home-area-sub" class="area-pill-sub">防左邻 P10 · 攻右邻 P2（10大秘境任选）</span>
+          </span>
+          <span class="rsp-edit">🗺 选择区域</span>
+        </button>
 
         <button id="btn-open-rules" class="rules-summary-pill">
           <span id="home-rules-summary" class="rsp-text">收入300 · 40命 · 标准节奏 · 超进祭坛开 · 寻蛋开</span>
@@ -113,7 +122,7 @@
         <!-- Slim Floating Corner Chips -->
         <div class="stage-corner-left">
           <button id="btn-toggle-scoreboard" class="corner-chip">
-            <span class="cc-dot" style="background:#e63946"></span>
+            <span id="chip-rank-dot" class="cc-dot" style="background:#e63946"></span>
             <span id="chip-rank-text">10人榜 · 左攻右防</span>
           </button>
           <span id="chip-army-text" class="corner-stat-chip">我军 0 · 野生 25</span>
@@ -390,20 +399,24 @@
       </div>
     </div>
 
-    <!-- Modal: 10-Player Seats Topology -->
+    <!-- Modal: Interactive 10-Biome Birth Area & Seats Selector -->
     <div id="modal-seats" class="modal-overlay hidden">
-      <div class="modal-card rules-modal-card">
+      <div class="modal-card rules-modal-card seats-modal-card">
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">10人攻防席位 · 左防右攻循环</div>
-            <div class="sheet-sub">左邻(P10)镜像军团进攻你 · 你的镜像军团进攻右邻(P2)</div>
+            <div class="sheet-title">🗺 选择出生区域 · 10大秘境场景</div>
+            <div id="seats-modal-sub" class="sheet-sub">点击下方任意区域出生 · 左邻(P10)进攻你 / 你进攻右邻(P2)</div>
           </div>
-          <button class="sheet-close" data-close="modal-seats">✕</button>
+          <button class="sheet-close" data-close="modal-seats" aria-label="关闭区域选择">✕</button>
         </div>
         <div class="rules-modal-body">
-          <div id="seats-top" class="seats-row"></div>
+          <div id="seats-top" class="seats-row" role="radiogroup" aria-label="上排区域 P1-P5"></div>
           <div class="seats-loop-bar">◀ 防左邻来袭 &nbsp; · &nbsp; 中央遗迹广场（霸主魔窟 + 7格超进） &nbsp; · &nbsp; 镜像攻右邻 ▶</div>
-          <div id="seats-bottom" class="seats-row"></div>
+          <div id="seats-bottom" class="seats-row" role="radiogroup" aria-label="下排区域 P6-P10"></div>
+          <div class="seats-action-row">
+            <button type="button" id="btn-seat-random" class="seat-random-btn" aria-pressed="false">🎲 随机区域</button>
+            <button type="button" id="btn-seats-confirm" class="btn-play-main small-cta">确认区域</button>
+          </div>
         </div>
       </div>
     </div>
@@ -451,6 +464,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=7"></script>
+  <script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>
