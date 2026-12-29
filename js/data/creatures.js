@@ -110,6 +110,55 @@ export const PASSIVE_INFO = {
     short: '群体回血脉冲·怒涛震退',
     desc: '周期释放生命潮涌脉冲，群体治疗友军的同时震伤并击退逼近的敌军！',
   },
+  // === Restrained Supporting-Troop Passives (balanced, capped, non-bloated!) ===
+  team_haste_burst: {
+    id: 'team_haste_burst',
+    icon: '💨',
+    name: '疾风号角',
+    color: '#38bdf8',
+    short: '战中3秒全员提速+15%',
+    desc: '2阶解锁：战斗中每7秒发出号角，令全体友军攻速小幅提升15%（满级20%），持续3秒（同类不叠加）。',
+  },
+  team_atk_aura: {
+    id: 'team_atk_aura',
+    icon: '🚩',
+    name: '战吼鼓舞',
+    color: '#f59e0b',
+    short: '全员微幅加攻+6%',
+    desc: '2阶解锁：存活时小幅鼓舞全队攻击力+6%（满级+9%，全队此类光环上限封顶+12%）。',
+  },
+  team_armor_aura: {
+    id: 'team_armor_aura',
+    icon: '🛡️',
+    name: '铁壁阵型',
+    color: '#94a3b8',
+    short: '全员微幅加甲+2',
+    desc: '2阶解锁：存活时稳固防线，令全体友军护甲微幅+2（满级+3，全队封顶+4）。',
+  },
+  single_mend: {
+    id: 'single_mend',
+    icon: '🌿',
+    name: '微光疗愈',
+    color: '#4ade80',
+    short: '定时单体小额回血',
+    desc: '2阶解锁：每3.5秒为血量最低的一名友军回复7%生命（满级10%），温和稳住前排血线。',
+  },
+  light_debuff: {
+    id: 'light_debuff',
+    icon: '🔻',
+    name: '蚀甲牵制',
+    color: '#60a5fa',
+    short: '普攻轻减速·微破甲',
+    desc: '2阶解锁：普攻命中目标时附加短时减速并削弱1~2点护甲，协助主力点杀高甲前排。',
+  },
+  plain_troop: {
+    id: 'plain_troop',
+    icon: '⚔',
+    name: '常规战兵',
+    color: '#cbd5e1',
+    short: '无光环·纯面板与克制作战',
+    desc: '普普通通的扎实战兵，不带团队属性光环或全屏技能，依靠稳定面板、站位分工与8系200%克制扛线输出。',
+  },
 };
 
 export const TRAIT_LABELS = {
@@ -202,8 +251,65 @@ export const SPRITE_ANIM_STYLE = {
   shadow_blade: 'agile',
 };
 
+// Curated MEGA-Eligible Species (STRICTLY 15 specific iconic families out of 45!):
+// Each of the 7 elements has ONLY 1 Lv.1 growth core + 1 Mythic/Semi-Mythic boss (14 altar cores)
+// plus 1 ultra-rare egg-exclusive Relic Overlord (eclipse_overlord).
+// All other 30 families are tactical troops ("小兵小将") capping cleanly at Lv.100!
+export const MEGA_ELIGIBLE_FAMILIES = new Set([
+  // 1. Fire (烈焰)
+  'ash_imp', 'inferno_wyrm',
+  // 2. Lightning (雷霆)
+  'mag_coil', 'thunder_drake',
+  // 3. Water (霜水)
+  'frost_golem', 'frost_phoenix',
+  // 4. Grass (翠毒)
+  'thorn_ent', 'emerald_wyrm',
+  // 5. Psychic (虚空) + hidden egg relic
+  'void_wraith', 'void_sovereign', 'eclipse_overlord',
+  // 6. Fighter (岩钢)
+  'iron_titan', 'obsidian_god',
+  // 7. Normal (荒兽)
+  'stone_wyvern', 'chrono_dragon',
+]);
+
+// Restrained Role Distribution for Supporting Lv.1 Troops ("小兵小将"):
+// - Only 2 troops trigger brief 3s team haste bursts during battle (non-stacking)
+// - Only 2 troops grant a tiny capped team ATK aura (+6%/+9%, team max +12%)
+// - Only 1 troop grants a tiny capped team Armor aura (+2/+3, team max +4)
+// - 1 modest single-target healer + 3 light single-target slow/sunder debuffers
+// - 12 completely straightforward plain troops ("普普通通的扎实战兵") with NO buffs or global nukes!
+export const TROOP_PASSIVE_OVERRIDES = {
+  // Brief 3s team haste burst during combat (2)
+  spark_lynx: 'team_haste_burst',
+  sky_hawk: 'team_haste_burst',
+  // Small capped team ATK aura (2)
+  war_bear: 'team_atk_aura',
+  storm_totem: 'team_atk_aura',
+  // Small capped team Armor aura (1)
+  steel_behemoth: 'team_armor_aura',
+  // Modest single-target healer (1)
+  bloom_spirit: 'single_mend',
+  // Light single-target debuffers (3)
+  glacier_drake: 'light_debuff',
+  sand_wyrm: 'light_debuff',
+  abyss_siren: 'light_debuff',
+  // Straightforward plain troops — pure stats, roles & 200% elemental counters (12)
+  cinder_fox: 'plain_troop',
+  ember_hound: 'plain_troop',
+  magma_brute: 'plain_troop',
+  volt_orb: 'plain_troop',
+  tide_crab: 'plain_troop',
+  venom_hydra: 'plain_troop',
+  blade_mantis: 'plain_troop',
+  astral_mage: 'plain_troop',
+  mind_eye: 'plain_troop',
+  shadow_blade: 'plain_troop',
+  fist_monk: 'plain_troop',
+  fang_wolf: 'plain_troop',
+};
+
 // Compact family builder -> generates PC-paced low-cost Lv.1 wilds, Stage-2 awakened passives,
-// Lv.100 MAX forms, and strictly MAX-gated MEGA evolutions!
+// Lv.100 MAX forms, and strictly curated + MAX-gated MEGA evolutions!
 function buildRoster() {
   const units = {};
   const wildPools = {
@@ -216,8 +322,11 @@ function buildRoster() {
   function addFamily(cfg) {
     const normalCount = cfg.stages.length;
     const ids = cfg.stages.map((_, i) => `${cfg.family}_${i + 1}`);
-    const megaId = cfg.mega ? `${cfg.family}_mega` : null;
-    const pInfo = PASSIVE_INFO[cfg.passiveId] || PASSIVE_INFO.blade_frenzy;
+    const canMega = Boolean(cfg.mega && MEGA_ELIGIBLE_FAMILIES.has(cfg.family));
+    const megaId = canMega ? `${cfg.family}_mega` : null;
+    const overridePid = TROOP_PASSIVE_OVERRIDES[cfg.family];
+    const effectivePassiveId = overridePid || cfg.passiveId;
+    const pInfo = PASSIVE_INFO[effectivePassiveId] || PASSIVE_INFO.plain_troop;
 
     const registerUnit = (id, st, stageNum, isMega) => {
       const isMaxNormal = !isMega && stageNum === normalCount;
@@ -228,14 +337,21 @@ function buildRoster() {
       const catchRate = isMega ? 0 : (cfg.semiLegendary ? 35 : 100);
 
       // Awakened Passive Tier:
-      // - Normal Lv.1 Stage 1 starts at tier 0 (unawakened! Evolving to Stage 2 awakens the passive!)
+      // - Plain troops have passiveTier = 0 (honest stats, no hidden passive bloat)
+      // - Normal Lv.1 Stage 1 starts at tier 0 (unawakened! Evolving to Stage 2 unlocks its passive!)
       // - Semi-mythic / Mythic / Relic Stage 1 starts at tier 1 (already awakened elite)
       // - Lv.100 MAX normal form has tier 2 (upgraded passive)
       // - MEGA Lv.120 has tier 3 (godlike supercharged passive!)
       let passiveTier = 0;
-      if (isMega) passiveTier = 3;
+      if (effectivePassiveId === 'plain_troop') passiveTier = 0;
+      else if (isMega) passiveTier = 3;
       else if (isMaxNormal) passiveTier = 2;
       else if (stageNum >= 2 || cfg.legendary || cfg.semiLegendary || cfg.relicOnly) passiveTier = 1;
+
+      const rawTraits = st.traits || cfg.traits || [];
+      const cleanTraits = overridePid
+        ? rawTraits.filter(t => t !== 'aura_atk' && t !== 'aura_def')
+        : rawTraits;
 
       const sp = st.sprite || cfg.sprite;
       units[id] = {
@@ -260,7 +376,7 @@ function buildRoster() {
         skillId: cfg.skillId,
         skillName: isMega ? `超·${cfg.skillName}` : cfg.skillName,
         skillDesc: st.skillDesc || cfg.skillDesc,
-        passiveId: cfg.passiveId,
+        passiveId: effectivePassiveId,
         passiveName: pInfo.name,
         passiveIcon: pInfo.icon,
         passiveShort: pInfo.short,
@@ -278,7 +394,7 @@ function buildRoster() {
         catchRate,
         cost: st.cost,
         next,
-        traits: st.traits || cfg.traits || [],
+        traits: cleanTraits,
         legendary: Boolean(cfg.legendary),
         semiLegendary: Boolean(cfg.semiLegendary),
         relicOnly: Boolean(cfg.relicOnly),
@@ -296,7 +412,10 @@ function buildRoster() {
     } else if (cfg.relicOnly) {
       relicExclusives.push(firstId);
     } else if (cfg.pool && wildPools[cfg.pool]) {
-      wildPools[cfg.pool].push({ id: firstId, weight: cfg.weight || 24 });
+      // MEGA-capable Lv.1 cores are rarer prized finds (~15 weight vs ~26 for supporting troops!)
+      const baseWeight = cfg.weight || 24;
+      const tunedWeight = (!cfg.semiLegendary && canMega) ? Math.min(baseWeight, 15) : baseWeight;
+      wildPools[cfg.pool].push({ id: firstId, weight: tunedWeight });
       if (cfg.semiLegendary) semiLegendaries.push(firstId);
     }
     return ids;
@@ -1113,16 +1232,16 @@ export const MEGA_ALTAR_SLOTS = ELEMENT_CYCLE.map(elKey => {
 });
 
 // Escalating Wave 10+ Central Plaza Hexagram Boss Roster!
-// Starting Wave 10, every wave manifests a strictly stronger Boss in Central Plaza and invades ALL alive players' arenas!
+// Starting Wave 10, every wave manifests a strictly stronger (~1.4x) Boss in Central Plaza and invades ALL alive players' arenas!
 export const PLAZA_BOSS_ROSTER = [
-  { typeId: 'magma_brute_3',         title: '一阶魔窟炎魔',   hpMult: 2.6,  dmgMult: 1.45, goldReward: 750,  leakLives: 3 },
-  { typeId: 'frost_golem_3',         title: '二阶永冬巨像',   hpMult: 3.4,  dmgMult: 1.65, goldReward: 1050, leakLives: 3 },
-  { typeId: 'thunder_drake_2',       title: '三阶暴雷魔龙',   hpMult: 4.5,  dmgMult: 1.85, goldReward: 1400, leakLives: 3 },
-  { typeId: 'inferno_wyrm_2',        title: '四阶炼狱炎龙王', hpMult: 5.0,  dmgMult: 1.95, goldReward: 1800, leakLives: 4 },
-  { typeId: 'frost_phoenix_2',       title: '五阶绝零冰凰皇', hpMult: 6.2,  dmgMult: 2.15, goldReward: 2300, leakLives: 4 },
-  { typeId: 'obsidian_god_mega',     title: '六阶MEGA黑曜皇', hpMult: 4.4,  dmgMult: 1.75, goldReward: 2900, leakLives: 4 },
-  { typeId: 'chrono_dragon_mega',    title: '七阶MEGA时空神', hpMult: 5.8,  dmgMult: 2.0,  goldReward: 3600, leakLives: 5 },
-  { typeId: 'eclipse_overlord_mega', title: '终末苍穹星神',   hpMult: 7.4,  dmgMult: 2.35, goldReward: 4600, leakLives: 5 },
+  { typeId: 'magma_brute_3',         title: '一阶·魔窟炎魔',   hp: 18500,  dmg: 320,  armor: 12, goldReward: 420,  leakLives: 3 },
+  { typeId: 'frost_golem_3',         title: '二阶·永冬巨像',   hp: 26500,  dmg: 420,  armor: 15, goldReward: 520,  leakLives: 3 },
+  { typeId: 'thunder_drake_2',       title: '三阶·暴雷魔龙',   hp: 37500,  dmg: 540,  armor: 18, goldReward: 650,  leakLives: 4 },
+  { typeId: 'inferno_wyrm_2',        title: '四阶·炼狱炎龙王', hp: 52500,  dmg: 690,  armor: 21, goldReward: 800,  leakLives: 4 },
+  { typeId: 'frost_phoenix_2',       title: '五阶·绝零冰凰皇', hp: 73000,  dmg: 860,  armor: 24, goldReward: 980,  leakLives: 5 },
+  { typeId: 'obsidian_god_mega',     title: '六阶·MEGA黑曜皇', hp: 100000, dmg: 1080, armor: 27, goldReward: 1200, leakLives: 5 },
+  { typeId: 'chrono_dragon_mega',    title: '七阶·MEGA时空神', hp: 136000, dmg: 1350, armor: 30, goldReward: 1450, leakLives: 6 },
+  { typeId: 'eclipse_overlord_mega', title: '终末·苍穹星神',   hp: 182000, dmg: 1680, armor: 34, goldReward: 1750, leakLives: 6 },
 ];
 
 // Progressive Survival Wave Bosses (30 curated waves: Lv.1 swarms -> Stage 2 -> Lv.100 MAX -> MEGA Boss Climax!)

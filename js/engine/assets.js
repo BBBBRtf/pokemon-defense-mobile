@@ -49,6 +49,8 @@ class AssetStore {
   preload() {
     const bgMap = {
       plaza: 'assets/bg/bg_plaza.jpg',
+      plaza_west: 'assets/bg/plaza_west.jpg',
+      plaza_east: 'assets/bg/plaza_east.jpg',
       lobby: 'assets/bg/bg_lobby.jpg',
     };
     const biomeCount = 10;

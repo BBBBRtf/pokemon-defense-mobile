@@ -65,7 +65,7 @@ export class GameSimulation {
     this.humanIdx = resolvedSeat;
     this.config = {
       mode: config.mode || 'fast_duel',       // 'survival' | 'fast_duel' | 'duel'
-      income: Number(config.income || 300),   // 150 | 200 | 250 | 300
+      income: Number(config.income || 200),   // 120 | 160 | 200 | 250
       lives: Number(config.lives || 40),      // 20 | 30 | 40
       pace: config.pace || 'average',         // 'slow' | 'average' | 'fast' | 'super_fast'
       megaAltar: config.megaAltar !== false && config.trade !== false,
@@ -89,20 +89,20 @@ export class GameSimulation {
     this.bossUnlockWave = 10;
 
     if (this.config.mode === 'fast_duel') {
-      this.startGold = 2500;
+      this.startGold = 750;
       this.startWilds = 25;
       this.incomeCapWave = 25;
       this.interestPct = 3;
     } else if (this.config.mode === 'duel') {
-      this.startGold = 650;
+      this.startGold = 450;
       this.startWilds = 15;
       this.incomeCapWave = 50;
       this.interestPct = 5;
     } else {
-      this.startGold = 850;
+      this.startGold = 650;
       this.startWilds = 25;
       this.incomeCapWave = 50;
-      this.interestPct = 10;
+      this.interestPct = 8;
     }
 
     this.wave = 1;
@@ -308,15 +308,22 @@ export class GameSimulation {
     });
   }
 
-  // Check if a specific Lv.100 MAX unit matches one of THIS wave's 7 rotating MEGA pedestals!
-  getMegaOfferForUnit(unitOrTypeId) {
+  // Check if a specific Lv.100 MAX unit matches one of THIS wave's 7 rotating MEGA pedestals (and player doesn't already own that MEGA!)
+  getMegaOfferForUnit(unitOrTypeId, player = this.human) {
     if (!this.config.megaAltar) return null;
     const typeId = typeof unitOrTypeId === 'string' ? unitOrTypeId : unitOrTypeId?.typeId;
     if (!typeId) return null;
-    return this.megaOffers.find(o => o.needId === typeId) || null;
+    const offer = this.megaOffers.find(o => o.needId === typeId) || null;
+    if (!offer) return null;
+    if (player && player.owned.some(u => u.typeId === offer.megaId)) return null;
+    return offer;
   }
 
   findMaxedMatchForAltar(p, needId) {
+    const needDef = UNITS[needId];
+    if (!needDef || !needDef.megaId) return null;
+    // Authentic Unique MEGA rule: each player can own at most 1 copy of each MEGA species (prevents MEGA clone spam!)
+    if (p.owned.some(u => u.typeId === needDef.megaId)) return null;
     return p.owned.find(u => u.typeId === needId) || null;
   }
 
@@ -327,13 +334,12 @@ export class GameSimulation {
   _preparePlazaBoss(tier) {
     const idx = Math.min(PLAZA_BOSS_ROSTER.length - 1, Math.max(0, tier - 1));
     const tpl = PLAZA_BOSS_ROSTER[idx];
-    const def = UNITS[tpl.typeId] || UNITS.inferno_wyrm_2;
     const overTiers = Math.max(0, tier - PLAZA_BOSS_ROSTER.length);
-    // Escalates relentlessly stronger every single wave!
-    const maxHp = Math.round(def.hp * tpl.hpMult * Math.pow(1.42, overTiers));
-    const dmg = Math.round(def.dmg * tpl.dmgMult * Math.pow(1.26, overTiers));
-    const armor = def.armor + tier * 2;
-    const goldReward = Math.round(tpl.goldReward * Math.pow(1.18, overTiers));
+    // Smooth, relentless wave-over-wave escalation calibrated for curated unique MEGA + Lv.100 tactical squads!
+    const maxHp = Math.round(tpl.hp * Math.pow(1.38, overTiers));
+    const dmg = Math.round(tpl.dmg * Math.pow(1.24, overTiers));
+    const armor = tpl.armor + overTiers * 3;
+    const goldReward = Math.round(tpl.goldReward * Math.pow(1.15, overTiers));
     const leakLives = Math.min(6, tpl.leakLives + Math.floor(overTiers / 2));
 
     this.plazaBossTier = tier;
@@ -504,108 +510,6 @@ export class GameSimulation {
     if (this.cb.onHudDirty) this.cb.onHudDirty();
   }
 
-  getCatchAllSummary() {
-    const p = this.human;
-    let budget = p.gold;
-    let usedLegend = p.hasLegendary;
-    let count = 0;
-    let totalCost = 0;
-
-    const ordered = [...p.wilds].sort((a, b) => {
-      const da = UNITS[a.typeId], db = UNITS[b.typeId];
-      const rankA = da.legendary ? 2 : (da.semiLegendary ? 1 : 0);
-      const rankB = db.legendary ? 2 : (db.semiLegendary ? 1 : 0);
-      if (rankA !== rankB) return rankA - rankB;
-      return da.catchCost - db.catchCost;
-    });
-
-    for (const w of ordered) {
-      const d = UNITS[w.typeId];
-      if (!d) continue;
-      if (d.legendary && usedLegend) continue;
-      if (budget < d.catchCost) continue;
-      budget -= d.catchCost;
-      totalCost += d.catchCost;
-      count++;
-      if (d.legendary) usedLegend = true;
-    }
-    return { count, totalCost };
-  }
-
-  catchAllWilds() {
-    const p = this.human;
-    if (p.wilds.length === 0) return { caught: 0, escaped: 0, spent: 0 };
-
-    const ordered = [...p.wilds].sort((a, b) => {
-      const da = UNITS[a.typeId], db = UNITS[b.typeId];
-      const rankA = da.legendary ? 2 : (da.semiLegendary ? 1 : 0);
-      const rankB = db.legendary ? 2 : (db.semiLegendary ? 1 : 0);
-      if (rankA !== rankB) return rankA - rankB;
-      return da.catchCost - db.catchCost;
-    });
-
-    let caught = 0;
-    let escaped = 0;
-    let spent = 0;
-    let caughtLegendName = null;
-
-    for (const w of ordered) {
-      const idx = p.wilds.findIndex(x => x.uid === w.uid);
-      if (idx < 0) continue;
-      const def = UNITS[w.typeId];
-      if (!def) continue;
-      if (def.legendary && p.hasLegendary) continue;
-      if (p.gold < def.catchCost) continue;
-
-      const roll = randInt(1, 100);
-      p.wilds.splice(idx, 1);
-
-      if (caught + escaped < 14) {
-        pushVfx(p, {
-          kind: 'orb_throw',
-          x: (ZONES.wallLeft + ZONES.wallRight) * 0.5,
-          y: ZONES.fenceY - 6,
-          x2: w.x,
-          y2: w.y,
-          life: 0.24 + (caught % 5) * 0.03,
-          maxLife: 0.24 + (caught % 5) * 0.03,
-        });
-      }
-
-      if (roll <= def.catchRate) {
-        p.gold -= def.catchCost;
-        spent += def.catchCost;
-        if (def.legendary) {
-          p.hasLegendary = true;
-          caughtLegendName = def.name;
-        }
-        const unit = this._addOwnedUnit(p, w.typeId, def.catchCost);
-        this.totalCaught++;
-        caught++;
-        if (caught <= 10 || def.legendary) {
-          pushVfx(p, { kind: 'ring', x: unit.x, y: unit.y, r: def.legendary ? 54 : 34, color: def.legendary ? '#e0aaff' : '#52d68a', life: 0.42, maxLife: 0.42, lineWidth: 2.6 });
-        }
-      } else {
-        escaped++;
-        pushVfx(p, { kind: 'ring', x: w.x, y: w.y, r: 28, color: '#ff6b6b', life: 0.3, maxLife: 0.3, lineWidth: 2 });
-      }
-    }
-
-    if (caught > 0) {
-      sfx.catchOk();
-      if (this.phase === 'prep') this._tidyFormationQuiet(p);
-      if (caughtLegendName && this.cb.onShake) this.cb.onShake(7);
-      this._broadcast(
-        `⚡ 一键全抓！契约 ${caught} 只灵兽（花费 ${spent}G）${escaped > 0 ? ` · ${escaped}只稀有逃脱` : ''}${caughtLegendName ? ` · ★含神兽【${caughtLegendName}】` : ''}！`
-      );
-    } else {
-      sfx.catchFail();
-      this._broadcast('当前金币不足或无可契约灵兽');
-    }
-    if (this.cb.onHudDirty) this.cb.onHudDirty();
-    return { caught, escaped, spent };
-  }
-
   catchWild(wildUid) {
     const p = this.human;
     const idx = p.wilds.findIndex(w => w.uid === wildUid);
@@ -746,16 +650,23 @@ export class GameSimulation {
         this._broadcast(`${nextDef.passiveIcon} 【${nextDef.name} Lv.${nextDef.lvl}】被动觉醒【${nextDef.passiveName}】— ${nextDef.passiveShort}！`);
       }
     } else if (nextDef.isMaxNormal) {
-      const activeOffer = this.getMegaOfferForUnit(nextDef.id);
-      if (activeOffer) {
-        this._addFloat(p, u.x, u.y - 28, `🌟 满级且本波已刷新超进!`, '#ffe066', true);
-        if (!silent) {
-          this._broadcast(`🌟 幸运命中！本波超进祭坛正刷新【${activeOffer.megaName}】，快点击立即超级进化！`);
+      if (nextDef.megaId) {
+        const activeOffer = this.getMegaOfferForUnit(nextDef.id);
+        if (activeOffer) {
+          this._addFloat(p, u.x, u.y - 28, `🌟 满级且本波已刷新超进!`, '#ffe066', true);
+          if (!silent) {
+            this._broadcast(`🌟 幸运命中！本波超进祭坛正刷新【${activeOffer.megaName}】，快点击立即超级进化！`);
+          }
+        } else {
+          this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级！等祭坛刷新超进`, '#ffe082', true);
+          if (!silent) {
+            this._broadcast(`★ 【${nextDef.name}】已升至 Lv.100 满级！等中央广场 7 格祭坛刷新到它时即可免费🌟超级进化！`);
+          }
         }
       } else {
-        this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级！等祭坛刷新超进`, '#ffe082', true);
+        this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级兵种（被动强化）`, '#93c5fd', true);
         if (!silent) {
-          this._broadcast(`★ 【${nextDef.name}】已升至 Lv.100 满级！每波中央广场 7 格祭坛刷新到它时即可免费🌟超级进化！`);
+          this._broadcast(`★ 【${nextDef.name}】已达满级 Lv.100（被动强化 MAX · 战术主力）！`);
         }
       }
     } else {
@@ -767,6 +678,7 @@ export class GameSimulation {
   }
 
   // STRICT PC-AUTHENTIC DOUBLE-GATED MEGA EVOLUTION!
+  // Gate 0: Only curated MEGA-eligible core species can MEGA evolve (others cap at Lv.100 as supporting troops!)
   // Gate 1: Unit MUST be leveled to Lv.100 MAX (isMaxNormal === true)
   // Gate 2: Unit MUST match one of THIS WAVE'S 7 rotating Central Plaza MEGA Pedestals!
   megaEvolveOwned(unitUid) {
@@ -782,6 +694,12 @@ export class GameSimulation {
     if (curDef.isMega) {
       return { ok: false, reason: '已完成 MEGA 超级进化' };
     }
+    if (!curDef.familyMegaId) {
+      sfx.catchFail();
+      const msg = `【${curDef.name}】为战术兵种（最高 Lv.100，无超级进化形态）`;
+      this._broadcast(msg);
+      return { ok: false, reason: msg };
+    }
     if (!curDef.isMaxNormal || !curDef.megaId) {
       const maxDef = UNITS[curDef.familyMaxId];
       sfx.catchFail();
@@ -796,10 +714,18 @@ export class GameSimulation {
       return { ok: false, reason: '本局未开启超进祭坛' };
     }
 
+    const expectedMega = UNITS[curDef.megaId];
+    if (expectedMega && p.owned.some(o => o.typeId === expectedMega.id)) {
+      sfx.catchFail();
+      const msg = `每种 MEGA 王牌限持有 1 只（你已拥有【${expectedMega.name}】），请培养其他系别超进核心！`;
+      this._broadcast(msg);
+      return { ok: false, reason: msg };
+    }
+
     const offer = this.getMegaOfferForUnit(curDef.id);
     if (!offer) {
       sfx.catchFail();
-      this._addFloat(p, u.x, u.y - 22, '⏳ 本波祭坛未刷新!', '#c084fc', true);
+      this._addFloat(p, u.x, u.y - 22, '⏳ 本波祭坛未刷新!', '#f5c451', true);
       const msg = `⏳ 本波中央广场 7 格超进祭坛未刷新【${curDef.name}】的超进位！每波都会重新刷新，请下波再查看！`;
       this._broadcast(msg);
       return { ok: false, reason: msg };
@@ -861,12 +787,16 @@ export class GameSimulation {
       sfx.evolve();
       const finalDef = UNITS[u.typeId];
       if (finalDef?.isMaxNormal) {
-        const offer = this.getMegaOfferForUnit(finalDef.id);
-        this._broadcast(
-          offer
-            ? `🌟 【${finalDef.name}】直冲满级且命中本波超进祭坛！快点击立即超级进化为【${offer.megaName}】！`
-            : `★ 【${finalDef.name}】已直冲 Lv.100 满级！等中央广场 7 格祭坛刷新到它即可免费🌟超级进化！`
-        );
+        if (finalDef.megaId) {
+          const offer = this.getMegaOfferForUnit(finalDef.id);
+          this._broadcast(
+            offer
+              ? `🌟 【${finalDef.name}】直冲满级且命中本波超进祭坛！快点击立即超级进化为【${offer.megaName}】！`
+              : `★ 【${finalDef.name}】已直冲 Lv.100 满级！等中央广场 7 格祭坛刷新到它即可免费🌟超级进化！`
+          );
+        } else {
+          this._broadcast(`★ 【${finalDef.name}】已直冲 Lv.100 满级（被动强化 MAX · 战术主力）！`);
+        }
       }
       if (this.cb.onHudDirty) this.cb.onHudDirty();
     } else {
@@ -1268,9 +1198,11 @@ export class GameSimulation {
       skillId: def.skillId,
       passiveId: def.passiveId,
       passiveTier: def.passiveTier || 0,
-      passiveTimer: rand(0.35, 0.85),
+      passiveTimer: def.passiveId === 'team_haste_burst' ? rand(1.6, 2.8) : rand(0.35, 0.85),
       passiveFlash: 0,
       frenzyTimer: 0,
+      teamHasteTimer: 0,
+      teamHasteBonus: 0,
       poisonStacks: 0,
       poisonTick: 0.7,
       lastAttacker: null,
@@ -1381,6 +1313,10 @@ export class GameSimulation {
       if (u.attackSwing > 0) u.attackSwing = Math.max(0, u.attackSwing - dt * 3.8);
       if (u.passiveFlash > 0) u.passiveFlash = Math.max(0, u.passiveFlash - dt * 2.2);
       if (u.frenzyTimer > 0) u.frenzyTimer = Math.max(0, u.frenzyTimer - dt);
+      if (u.teamHasteTimer > 0) {
+        u.teamHasteTimer = Math.max(0, u.teamHasteTimer - dt);
+        if (u.teamHasteTimer <= 0) u.teamHasteBonus = 0;
+      }
       u.lungeX *= Math.pow(0.001, dt);
       u.lungeY *= Math.pow(0.001, dt);
       u.knockX *= Math.pow(0.001, dt);
@@ -1428,10 +1364,11 @@ export class GameSimulation {
         this._tickAwakenedPassive(lanePlayer, u, myArmy, foes, def, dt);
       }
 
-      let auraAtk = 0;
+      // Restrained Attack Speed Buffs: temporary 3s team haste burst (non-stacking) + subtle elite aura
+      let auraAtk = u.teamHasteTimer > 0 ? (u.teamHasteBonus || 0.15) : 0;
       for (const ally of myArmy) {
         if (ally !== u && ally.hp > 0 && ally.traits.includes('aura_atk') && Math.hypot(ally.x - u.x, ally.y - u.y) < 135) {
-          auraAtk = Math.max(auraAtk, ally.passiveTier >= 3 ? 0.5 : 0.32);
+          auraAtk = Math.max(auraAtk, ally.passiveTier >= 3 ? 0.24 : 0.16);
         }
       }
 
@@ -1522,7 +1459,11 @@ export class GameSimulation {
   _tickAwakenedPassive(lanePlayer, u, myArmy, foes, def, dt) {
     const pid = u.passiveId;
     const tier = u.passiveTier;
-    if (!pid || tier <= 0 || pid === 'blade_frenzy' || pid === 'plague_spread') return;
+    if (
+      !pid || tier <= 0 ||
+      pid === 'plain_troop' || pid === 'team_atk_aura' || pid === 'team_armor_aura' ||
+      pid === 'light_debuff' || pid === 'blade_frenzy' || pid === 'plague_spread'
+    ) return;
 
     u.passiveTimer -= dt;
     if (u.passiveTimer > 0) return;
@@ -1530,6 +1471,42 @@ export class GameSimulation {
     const livingFoes = foes.filter(f => f.hp > 0);
     if (livingFoes.length === 0) {
       u.passiveTimer = 0.4;
+      return;
+    }
+
+    // Restrained Supporting Troop: Brief 3s Team Attack-Speed Burst every 7s (non-stacking!)
+    if (pid === 'team_haste_burst') {
+      u.passiveTimer = 7.0;
+      u.passiveFlash = 1.0;
+      const hasteAmt = tier >= 2 ? 0.20 : 0.15;
+      for (const a of myArmy) {
+        if (a.hp > 0) {
+          a.teamHasteTimer = Math.max(a.teamHasteTimer || 0, 3.0);
+          a.teamHasteBonus = Math.max(a.teamHasteBonus || 0, hasteAmt);
+        }
+      }
+      pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: 195, color: '#38bdf8', life: 0.42, maxLife: 0.42, lineWidth: 2.2 });
+      if (lanePlayer.isHuman && u.side === 'ally' && lanePlayer.floatTexts.length < 24) {
+        this._addFloat(lanePlayer, u.x, u.y - 24, `💨 全员攻速+${Math.round(hasteAmt * 100)}% (3s)`, '#7dd3fc', false);
+      }
+      return;
+    }
+
+    // Restrained Supporting Troop: Modest Single-Target Lowest-HP Ally Heal every 3.5s
+    if (pid === 'single_mend') {
+      u.passiveTimer = 3.5;
+      u.passiveFlash = 0.85;
+      const wounded = myArmy
+        .filter(a => a.hp > 0 && a.hp < a.maxHp * 0.96)
+        .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp));
+      if (wounded.length > 0) {
+        const tgt = wounded[0];
+        const pct = tier >= 2 ? 0.10 : 0.07;
+        const healAmt = Math.max(12, Math.round(tgt.maxHp * pct * (this.timer < 70 ? 0.5 : 1)));
+        tgt.hp = Math.min(tgt.maxHp, tgt.hp + healAmt);
+        pushVfx(lanePlayer, { kind: 'heal_beam', x: u.x, y: u.y - 10, x2: tgt.x, y2: tgt.y - 8, life: 0.34, maxLife: 0.34 });
+        pushVfx(lanePlayer, { kind: 'heal_plus', x: tgt.x, y: tgt.y - 14, vy: -28, life: 0.42, maxLife: 0.42 });
+      }
       return;
     }
 
@@ -2117,7 +2094,28 @@ export class GameSimulation {
     }
 
     const mult = getTypeMultiplier(aDef.atk, tDef.def);
-    let armor = target.armor - (target.armorShred || 0);
+    const attackerArmy = attacker.side === 'ally' ? lanePlayer.clones : lanePlayer.enemies;
+    const targetArmy = target.side === 'ally' ? lanePlayer.clones : lanePlayer.enemies;
+
+    // Subtle capped Team ATK Aura (+6% / +9%, strictly capped at +12% team-wide!)
+    let teamAtkBonus = 0;
+    for (const a of attackerArmy) {
+      if (a.hp > 0 && a.passiveId === 'team_atk_aura' && a.passiveTier >= 1) {
+        teamAtkBonus += a.passiveTier >= 2 ? 0.09 : 0.06;
+      }
+    }
+    teamAtkBonus = Math.min(0.12, teamAtkBonus);
+
+    // Subtle capped Team Armor Aura (+2 / +3, strictly capped at +4 team-wide!)
+    let teamArmorBonus = 0;
+    for (const a of targetArmy) {
+      if (a.hp > 0 && a.passiveId === 'team_armor_aura' && a.passiveTier >= 1) {
+        teamArmorBonus += a.passiveTier >= 2 ? 3 : 2;
+      }
+    }
+    teamArmorBonus = Math.min(4, teamArmorBonus);
+
+    let armor = target.armor + teamArmorBonus - (target.armorShred || 0);
     const foeArmy = target.side === 'ally' ? lanePlayer.enemies : lanePlayer.clones;
     if (foeArmy.some(f => f.hp > 0 && f.traits.includes('aura_def') && Math.hypot(f.x - target.x, f.y - target.y) < 135)) {
       armor -= 3;
@@ -2131,7 +2129,14 @@ export class GameSimulation {
 
     const overtimeMult = (this.phase === 'battle' && this.timer < 68) ? (1 + (68 - this.timer) * 0.045) : 1.0;
     const isCrit = attacker.traits.includes('crit') && Math.random() < (attacker.frenzyTimer > 0 ? 0.45 : 0.25);
-    let dmg = Math.max(1, Math.round(attacker.dmg * powerMult * overtimeMult * mult * armorMult * (isCrit ? 2.0 : 1.0)));
+    let dmg = Math.max(1, Math.round(attacker.dmg * (1 + teamAtkBonus) * powerMult * overtimeMult * mult * armorMult * (isCrit ? 2.0 : 1.0)));
+
+    // Light single-target debuffer troop (slow + gentle armor sunder up to -2)
+    if (attacker.passiveId === 'light_debuff' && attacker.passiveTier >= 1) {
+      target.slowTimer = Math.max(target.slowTimer || 0, 1.5);
+      const maxSunder = attacker.passiveTier >= 2 ? 2 : 1;
+      target.armorShred = Math.min(8, Math.max(target.armorShred || 0, maxSunder));
+    }
 
     if ((target.shieldHp || 0) > 0) {
       const absorbed = Math.min(target.shieldHp, dmg);
@@ -2422,7 +2427,8 @@ export class GameSimulation {
       }
 
       const underCap = this.wave <= this.incomeCapWave;
-      if (underCap) p.gold += this.config.income * this.wave;
+      const incomeMult = Math.min(this.wave, 10);
+      if (underCap) p.gold += this.config.income * incomeMult;
       const interest = Math.floor((p.gold * this.interestPct) / 100);
       p.gold += interest;
       if (p.isHuman) this.totalInterestEarned += interest;
@@ -2463,8 +2469,9 @@ export class GameSimulation {
     }
 
     if (!bossPreparedNow) {
-      const incomeMsg = this.wave - 1 <= this.incomeCapWave
-        ? `+${this.config.income * (this.wave - 1)}G`
+      const settledWave = this.wave - 1;
+      const incomeMsg = settledWave <= this.incomeCapWave
+        ? `+${this.config.income * Math.min(settledWave, 10)}G`
         : `停薪期`;
       const eggMsg = this.config.hunt ? ' · 🥚神秘灵蛋已藏匿全图' : '';
       const bossHint = this.wave === this.bossUnlockWave - 1 ? ' · ⚠下波起魔窟霸主降临!' : '';
@@ -2476,20 +2483,35 @@ export class GameSimulation {
   }
 
   _runAIPrep(p, isOpening) {
-    const targetCount = Math.min(28, isOpening ? randInt(12, 16) : Math.min(26, 12 + Math.floor(this.wave * 1.1)));
+    // 3 distinct AI playstyles so rivals feel alive & stay competitive through Wave 10+ bosses:
+    // 0: Carry Rusher (lean squad, fast Stage-2 -> Lv.100 carries)
+    // 1: Balanced Tactician (steady frontline + mid AOE + backline)
+    // 2: Economy Scaler (saves interest early, explodes in mid/late game)
+    const style = p.idx % 3;
+    const baseOpen = style === 0 ? randInt(7, 9) : (style === 1 ? randInt(9, 12) : randInt(6, 8));
+    const targetCount = Math.min(24, isOpening ? baseOpen : Math.min(22, 8 + Math.floor(this.wave * 1.05)));
+
+    const catchReserve = isOpening ? Math.floor(p.gold * 0.48) : (this.wave <= 4 ? 120 : 0);
     let safety = 0;
-    while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 24) {
+    while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 20) {
       safety++;
-      const pickIdx = p.wilds.findIndex(w => {
-        const d = UNITS[w.typeId];
-        if (!d) return false;
-        if (d.legendary && (p.hasLegendary || isOpening)) return false;
-        return p.gold >= d.catchCost;
-      });
-      if (pickIdx < 0) break;
-      const w = p.wilds[pickIdx];
+      // Prefer strong AOE / semi-legendary / legendary (from wave 3+) rather than blind first-index grab
+      let bestIdx = -1;
+      let bestScore = -1;
+      for (let wi = 0; wi < p.wilds.length; wi++) {
+        const d = UNITS[p.wilds[wi].typeId];
+        if (!d) continue;
+        if (d.legendary && (p.hasLegendary || isOpening || this.wave < 3)) continue;
+        if (p.gold - d.catchCost < catchReserve) continue;
+        let sc = 10 + (d.traits?.includes('aoe') ? 8 : 0) + (d.semiLegendary ? 14 : 0) + (d.legendary ? 24 : 0);
+        if (d.passiveId === 'global_burn' || d.passiveId === 'chain_storm' || d.passiveId === 'frost_shatter') sc += 6;
+        sc += Math.random() * 6;
+        if (sc > bestScore) { bestScore = sc; bestIdx = wi; }
+      }
+      if (bestIdx < 0) break;
+      const w = p.wilds[bestIdx];
       const d = UNITS[w.typeId];
-      p.wilds.splice(pickIdx, 1);
+      p.wilds.splice(bestIdx, 1);
       if (randInt(1, 100) <= d.catchRate) {
         p.gold -= d.catchCost;
         if (d.legendary) p.hasLegendary = true;
@@ -2497,9 +2519,13 @@ export class GameSimulation {
       }
     }
 
-    const maxEvoOps = isOpening ? randInt(1, 2) : Math.min(14, 2 + Math.floor(this.wave * 1.2));
+    const altarNeedIds = new Set(this.megaOffers.map(o => o.needId));
+    const maxEvoOps = isOpening ? (style === 0 ? 3 : 2) : Math.min(22, 3 + Math.floor(this.wave * 1.6));
     const maxAllowedStage = this.wave <= 2 ? 2 : 3;
-    const reserve = Math.floor(p.gold * (isOpening ? 0.45 : 0.16));
+    const reservePct = isOpening
+      ? (style === 2 ? 0.55 : 0.35)
+      : (this.wave < 6 ? (style === 2 ? 0.28 : 0.14) : (this.wave < 9 ? 0.10 : 0.04));
+    const reserve = Math.floor(p.gold * reservePct);
 
     let evoGuard = 0;
     while (p.gold > reserve && evoGuard < maxEvoOps) {
@@ -2510,12 +2536,19 @@ export class GameSimulation {
           const nid = d?.next?.[0];
           const nd = nid ? UNITS[nid] : null;
           if (!nd || nd.isMega || nd.stage > maxAllowedStage) return null;
-          return p.gold - nd.cost >= reserve ? { u, nid, nd } : null;
+          if (p.gold - nd.cost < reserve) return null;
+          // Prioritize finishing Lv.100 carries (especially those matching THIS wave's MEGA Altar!)
+          let prio = nd.stage === 2 ? 40 : (this.wave >= 4 ? 55 : 22);
+          if (nd.isMaxNormal && altarNeedIds.has(nd.id)) prio += 60;
+          if (d.legendary || d.semiLegendary) prio += 30;
+          if (d.passiveId === 'global_burn' || d.passiveId === 'chain_storm') prio += 14;
+          if (style === 0 && nd.stage === 3) prio += 18;
+          return { u, nid, nd, prio: prio + Math.random() * 8 };
         })
         .filter(Boolean)
-        .sort((a, b) => a.nd.cost - b.nd.cost);
+        .sort((a, b) => b.prio - a.prio);
       if (upgradable.length === 0) break;
-      const pick = upgradable[randInt(0, Math.min(2, upgradable.length - 1))];
+      const pick = upgradable[0];
       p.gold -= pick.nd.cost;
       pick.u.invested += pick.nd.cost;
       pick.u.typeId = pick.nid;
@@ -2523,9 +2556,11 @@ export class GameSimulation {
       pick.u.hp = pick.u.maxHp;
     }
 
-    // AI STRICTLY follows the exact same PC 7-Pedestal MEGA Altar rule (Lv.100 MAX + matched pedestal!)
-    if (this.config.megaAltar && this.wave >= 4 && this.megaOffers.length > 0) {
+    // AI STRICTLY follows the exact same PC 7-Pedestal MEGA Altar rule (Lv.100 MAX + matched pedestal, max 1 MEGA/wave from Wave 5+)
+    if (this.config.megaAltar && this.wave >= 5 && this.megaOffers.length > 0) {
+      let claimedThisWave = 0;
       for (const offer of this.megaOffers) {
+        if (claimedThisWave >= 1) break;
         const match = this.findMaxedMatchForAltar(p, offer.needId);
         if (match && UNITS[offer.megaId]) {
           const md = UNITS[offer.megaId];
@@ -2533,6 +2568,7 @@ export class GameSimulation {
           match.invested = Math.max(match.invested, md.cost);
           match.maxHp = this._calcMaxHp(p, md);
           match.hp = match.maxHp;
+          claimedThisWave++;
         }
       }
     }

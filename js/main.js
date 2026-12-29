@@ -58,14 +58,14 @@ const PACE_LABELS = {
 };
 
 const MODE_SUMMARIES = {
-  fast_duel: '极速决斗 · 初始2500金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 3%利息',
-  duel:      '标准决斗 · 初始650金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 5%利息',
-  survival:  '无尽生存 · 初始850金 · 25野生 · 第10波起每波霸主强袭 · 10%高额利息',
+  fast_duel: '极速决斗 · 初始750金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 3%利息',
+  duel:      '标准决斗 · 初始450金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 5%利息',
+  survival:  '无尽生存 · 初始650金 · 25野生 · 第10波起每波霸主强袭 · 8%高额利息',
 };
 
 const lobbyConfig = {
   mode: 'fast_duel',
-  income: 300,
+  income: 200,
   lives: 40,
   pace: 'average',
   megaAltar: true,
@@ -229,21 +229,26 @@ function makeRowBadge(rowKey, roleTag = '') {
 
 function makePassiveBadge(def) {
   if (!def.passiveName) return '';
+  if (def.passiveId === 'plain_troop') {
+    return `<span class="passive-pill locked">⚔ 常规战兵</span>`;
+  }
   if (def.isMega) {
     return `<span class="passive-pill mega">${def.passiveIcon} 超·${def.passiveName}</span>`;
   }
   if (def.passiveTier >= 1) {
     return `<span class="passive-pill">${def.passiveIcon} ${def.passiveName}${def.passiveTier >= 2 ? ' MAX' : ''}</span>`;
   }
-  return `<span class="passive-pill locked">🔒 2阶觉醒:${def.passiveName}</span>`;
+  return `<span class="passive-pill locked">🔒 2阶解锁:${def.passiveName}</span>`;
 }
 
 function renderCodexModal() {
   const tabs = $('codex-filter-tabs');
   tabs.innerHTML = '';
+  const megaCount = CODEX_FAMILIES.filter(u => Boolean(u.familyMegaId)).length;
   const filters = [
     { key: 'all', label: `全部(${CODEX_FAMILIES.length})` },
-    { key: 'legend', label: '★神兽/限定' },
+    { key: 'mega', label: `★可超进(${megaCount})` },
+    { key: 'legend', label: '神兽/限定' },
     ...ELEMENT_CYCLE.map(k => ({ key: k, label: `${ELEMENTS[k].icon}${ELEMENTS[k].zh}` })),
   ];
   for (const f of filters) {
@@ -262,6 +267,7 @@ function renderCodexModal() {
   list.innerHTML = '';
   const items = CODEX_FAMILIES.filter(u => {
     if (activeCodexFilter === 'all') return true;
+    if (activeCodexFilter === 'mega') return Boolean(u.familyMegaId);
     if (activeCodexFilter === 'legend') return u.legendary || u.relicOnly || u.semiLegendary;
     return u.atk === activeCodexFilter;
   });
@@ -274,20 +280,20 @@ function renderCodexModal() {
       cur = cur.next?.[0] ? UNITS[cur.next[0]] : null;
     }
     const megaDef = u.familyMegaId ? UNITS[u.familyMegaId] : null;
-    if (megaDef) chain.push(`🌟${megaDef.name}(祭坛免费超进)`);
+    if (megaDef) chain.push(`★${megaDef.name}(祭坛免费超进)`);
 
     const card = document.createElement('div');
-    card.className = `codex-card${u.legendary ? ' legend' : ''}`;
+    card.className = `codex-card${u.legendary || megaDef ? ' legend' : ''}`;
     card.innerHTML = `
       <div class="portrait-frame small"><img src="${getSpriteUrlForUnit(u)}" alt="" /></div>
       <div class="codex-info">
         <div class="codex-head">
-          <span class="codex-name">${u.legendary ? '★' : ''}${u.name} (${u.catchCost}G)</span>
+          <span class="codex-name">${u.legendary ? '★' : (megaDef ? '✦' : '')}${u.name} (${u.catchCost}G)</span>
           ${makeElBadge(u.atk)}
           ${makeRowBadge(u.row, u.roleTag)}
         </div>
-        <div class="codex-skill"><b>${u.passiveIcon} 被动【${u.passiveName}】</b>${u.passiveDesc}</div>
-        <div class="codex-chain">超进路线：${chain.join(' → ')}</div>
+        <div class="codex-skill">${u.passiveId === 'plain_troop' ? `<b>${u.passiveIcon} 常规战兵：</b>${u.passiveDesc}` : `<b>${u.passiveIcon} 被动【${u.passiveName}】</b>${u.passiveDesc}`}</div>
+        <div class="codex-chain">${megaDef ? `超进核心路线：${chain.join(' → ')}` : `兵种路线（上限Lv.100）：${chain.join(' → ')}`}</div>
       </div>
     `;
     list.appendChild(card);
@@ -522,7 +528,7 @@ function syncCameraUi() {
   spectateBanner.classList.toggle('hidden', onHomeLane);
   if (!onHomeLane) {
     if (isOverview) {
-      $('spectate-text').textContent = '🗺 全图总览 · 点赛道进入 / 双指缩放寻蛋';
+      $('spectate-text').textContent = '✦ 全图总览 · 点赛道进入 / 双指缩放寻蛋';
     } else if (focus.mode === 'plaza') {
       $('spectate-text').textContent = bossActive
         ? `☠ 第${sim.wave}波魔窟首领【${sim.plazaBoss.title}】· 开波降临全部玩家战场`
@@ -532,18 +538,6 @@ function syncCameraUi() {
       const rightIdx = sim.getRightNeighborIdx(hIdx);
       const rel = vp.idx === leftIdx ? '(左邻攻我)' : (vp.idx === rightIdx ? '(右邻目标)' : '');
       $('spectate-text').textContent = `侦察 P${vp.idx + 1} ${vp.name} · ${vp.biome.name} ${rel} · 兵力${vp.owned.length}`;
-    }
-  }
-
-  // Catch-All quick button when human lane is visible during prep
-  const catchAllBtn = $('btn-catch-all');
-  if (catchAllBtn) {
-    const summary = onHomeLane && sim.phase === 'prep' ? sim.getCatchAllSummary() : { count: 0, totalCost: 0 };
-    if (summary.count > 0) {
-      catchAllBtn.textContent = `⚡ 全抓${summary.count}只 (${summary.totalCost}G)`;
-      catchAllBtn.classList.remove('hidden');
-    } else {
-      catchAllBtn.classList.add('hidden');
     }
   }
 }
@@ -630,9 +624,11 @@ function renderSelectedUnitBar() {
   $('sel-portrait').src = getSpriteUrlForUnit(def);
   $('sel-name').textContent = `${def.isMega ? '🌟' : (def.legendary ? '★' : '')}${def.name} Lv.${def.lvl}`;
   $('sel-types').innerHTML = `${makeElBadge(def.atk)}${makePassiveBadge(def)}`;
-  const pHint = def.passiveTier >= 1
-    ? `${def.passiveIcon}${def.passiveName}:${def.passiveShort}`
-    : `升2阶觉醒【${def.passiveName}】`;
+  const pHint = def.passiveId === 'plain_troop'
+    ? '常规战兵 · 扎实面板与属性克制'
+    : (def.passiveTier >= 1
+      ? `${def.passiveIcon}${def.passiveName}:${def.passiveShort}`
+      : `升2阶解锁【${def.passiveName}】`);
   $('sel-stats').textContent = `${rInfo.icon}${rInfo.short} · ${pHint}`;
 
   const actCol = $('sel-actions');
@@ -641,7 +637,7 @@ function renderSelectedUnitBar() {
   if (def.isMega) {
     const doneTag = document.createElement('span');
     doneTag.className = 'mega-done-pill';
-    doneTag.textContent = '🌟 MEGA终极形态';
+    doneTag.textContent = '★ MEGA终极形态';
     actCol.appendChild(doneTag);
   } else if (def.isMaxNormal && def.megaId) {
     const activeOffer = sim.getMegaOfferForUnit(def.id);
@@ -649,7 +645,7 @@ function renderSelectedUnitBar() {
       const btnMega = document.createElement('button');
       btnMega.className = 'uact-btn mega';
       btnMega.disabled = sim.phase === 'battle';
-      btnMega.textContent = '🌟 本波可超进(免费)';
+      btnMega.textContent = '★ 本波可超进(免费)';
       btnMega.addEventListener('click', () => sim.megaEvolveOwned(u.uid));
       actCol.appendChild(btnMega);
     } else {
@@ -659,6 +655,11 @@ function renderSelectedUnitBar() {
       btnWait.addEventListener('click', () => sim.megaEvolveOwned(u.uid));
       actCol.appendChild(btnWait);
     }
+  } else if (def.isMaxNormal && !def.megaId) {
+    const troopMax = document.createElement('span');
+    troopMax.className = 'mega-lock-tag';
+    troopMax.textContent = '✓ 满级兵种 Lv.100';
+    actCol.appendChild(troopMax);
   } else {
     for (const nid of def.next.slice(0, 2)) {
       const nd = UNITS[nid];
@@ -681,7 +682,7 @@ function renderSelectedUnitBar() {
         actCol.appendChild(btnMax);
       }
     }
-    const familyOnAltar = sim.megaOffers.some(o => o.needId === def.familyMaxId);
+    const familyOnAltar = Boolean(def.familyMegaId) && sim.megaOffers.some(o => o.needId === def.familyMaxId);
     if (familyOnAltar) {
       const btnHot = document.createElement('button');
       btnHot.className = 'uact-btn mega-locked';
@@ -742,13 +743,13 @@ function renderArmySheet() {
       const counterEl = idx >= 0 ? ELEMENTS[ELEMENT_CYCLE[(idx + 6) % 7]] : null;
       return `${defEl.icon}${defEl.zh}×${t.count}${counterEl ? `(用${counterEl.zh})` : ''}`;
     }).join(' · ');
-    $('army-threat-bar').textContent = `左邻主力：${summary} | 升满命中本波7格祭坛可超进`;
+    $('army-threat-bar').textContent = `左邻主力：${summary} | 仅特定核心可超进，其余止步Lv.100`;
   } else {
-    $('army-threat-bar').textContent = `出战 ${h.owned.length} 只 · 升2阶觉醒被动 · 升满命中本波祭坛可超进`;
+    $('army-threat-bar').textContent = `出战 ${h.owned.length} 只 · 特定核心升满命中祭坛可超进，其余为Lv.100战术兵种`;
   }
 
   if (h.owned.length === 0) {
-    list.innerHTML = `<div style="padding:24px;text-align:center;color:#7c8fa8;font-size:12px;">暂无出战灵兽，点击右上角【⚡ 全抓】或点野生灵兽契约吧！</div>`;
+    list.innerHTML = `<div style="padding:24px;text-align:center;color:#7c8fa8;font-size:12px;">暂无出战灵兽，点击上方野生园挑选灵兽契约（双击可快速契约）！</div>`;
     return;
   }
 
@@ -759,14 +760,14 @@ function renderArmySheet() {
   }
   const sorted = [...groups.entries()].sort((a, b) => {
     const da = UNITS[a[0]], db = UNITS[b[0]];
-    const altarReadyA = da.isMaxNormal && sim.getMegaOfferForUnit(da.id) ? 3 : (sim.megaOffers.some(o => o.needId === da.familyMaxId) ? 1 : 0);
-    const altarReadyB = db.isMaxNormal && sim.getMegaOfferForUnit(db.id) ? 3 : (sim.megaOffers.some(o => o.needId === db.familyMaxId) ? 1 : 0);
+    const altarReadyA = da.isMaxNormal && sim.getMegaOfferForUnit(da.id) ? 3 : (da.familyMegaId && sim.megaOffers.some(o => o.needId === da.familyMaxId) ? 1 : 0);
+    const altarReadyB = db.isMaxNormal && sim.getMegaOfferForUnit(db.id) ? 3 : (db.familyMegaId && sim.megaOffers.some(o => o.needId === db.familyMaxId) ? 1 : 0);
     if (altarReadyA !== altarReadyB) return altarReadyB - altarReadyA;
     const evoA = da.next[0] && h.gold >= (UNITS[da.next[0]]?.cost || 999999) ? 1 : 0;
     const evoB = db.next[0] && h.gold >= (UNITS[db.next[0]]?.cost || 999999) ? 1 : 0;
     if (evoA !== evoB) return evoB - evoA;
-    return ((db.isMega ? 50000 : 0) + (db.legendary ? 10000 : 0) + db.lvl * 10 + b[1].length)
-      - ((da.isMega ? 50000 : 0) + (da.legendary ? 10000 : 0) + da.lvl * 10 + a[1].length);
+    return ((db.isMega ? 50000 : 0) + (db.familyMegaId ? 1500 : 0) + (db.legendary ? 10000 : 0) + db.lvl * 10 + b[1].length)
+      - ((da.isMega ? 50000 : 0) + (da.familyMegaId ? 1500 : 0) + (da.legendary ? 10000 : 0) + da.lvl * 10 + a[1].length);
   });
 
   for (const [typeId, arr] of sorted) {
@@ -774,8 +775,8 @@ function renderArmySheet() {
     const rInfo = ROW_INFO[def.row] || ROW_INFO.mid;
     const nid = def.next[0];
     const nd = nid ? UNITS[nid] : null;
-    const activeOffer = def.isMaxNormal ? sim.getMegaOfferForUnit(def.id) : null;
-    const familyOnAltar = !def.isMega && sim.megaOffers.some(o => o.needId === def.familyMaxId);
+    const activeOffer = def.isMaxNormal && def.megaId ? sim.getMegaOfferForUnit(def.id) : null;
+    const familyOnAltar = !def.isMega && Boolean(def.familyMegaId) && sim.megaOffers.some(o => o.needId === def.familyMaxId);
     const canOne = Boolean(nd && h.gold >= nd.cost && sim.phase === 'prep');
     const canMega = Boolean(activeOffer && sim.phase === 'prep');
 
@@ -784,20 +785,28 @@ function renderArmySheet() {
 
     let btnAreaHtml = '';
     if (def.isMega) {
-      btnAreaHtml = `<span class="mega-done-pill">🌟 MEGA满破</span>`;
+      btnAreaHtml = `<span class="mega-done-pill">★ MEGA满破</span>`;
     } else if (def.isMaxNormal) {
       if (activeOffer) {
         btnAreaHtml = `
-          <button class="mini-mega-btn btn-mega-one" ${canMega ? '' : 'disabled'}>🌟 免费超进!</button>
+          <button class="mini-mega-btn btn-mega-one" ${canMega ? '' : 'disabled'}>★ 免费超进!</button>
           <span class="muted-tag">→ ${activeOffer.megaName}</span>
+        `;
+      } else if (def.megaId) {
+        btnAreaHtml = `
+          <span class="mega-lock-tag">⏳ 本波祭坛未刷</span>
+          <span class="muted-tag">Lv.100 可超进核心</span>
         `;
       } else {
         btnAreaHtml = `
-          <span class="mega-lock-tag">⏳ 本波祭坛未刷</span>
-          <span class="muted-tag">Lv.100 满级待超进</span>
+          <span class="mega-lock-tag">✓ 已满级 Lv.100</span>
+          <span class="muted-tag">战术主力兵种</span>
         `;
       }
     } else if (nd) {
+      const tagHtml = def.familyMegaId
+        ? (familyOnAltar ? '<span class="altar-hot-tag">🔥本波祭坛有它!</span>' : '<span class="mega-lock-tag">✦ 可超进核心</span>')
+        : '<span class="muted-tag">战术兵种 · 上限100</span>';
       btnAreaHtml = `
         <div class="army-btn-row">
           <button class="mini-gold-btn btn-up-one" ${canOne ? '' : 'disabled'}>${nd.isMaxNormal ? '升满' : '升1只'} ${nd.cost}G</button>
@@ -805,7 +814,7 @@ function renderArmySheet() {
         </div>
         <div class="army-btn-row">
           ${nd.next.length > 0 ? `<button class="mini-steel-btn btn-up-max" ${canOne ? '' : 'disabled'}>直冲满级</button>` : ''}
-          ${familyOnAltar ? '<span class="altar-hot-tag">🔥本波祭坛有它!</span>' : '<span class="mega-lock-tag">🔒 升满看祭坛</span>'}
+          ${tagHtml}
         </div>
       `;
     }
@@ -933,13 +942,18 @@ function showWildPopup(w) {
   const megaDef = def.familyMegaId ? UNITS[def.familyMegaId] : null;
   const onAltarNow = sim.megaOffers.some(o => o.needId === def.familyMaxId);
   $('wp-portrait').src = getSpriteUrlForUnit(def);
-  $('wp-name').textContent = `${def.legendary ? '★ ' : ''}${def.name}`;
+  $('wp-name').textContent = `${def.legendary ? '★ ' : (megaDef ? '✦ ' : '')}${def.name}`;
   $('wp-types').innerHTML = `${makeElBadge(def.atk)}${def.def !== def.atk ? makeElBadge(def.def, '防') : ''}`;
   $('wp-role-row').innerHTML = `${makeRowBadge(def.row, def.roleTag)}${makePassiveBadge(def)}`;
   $('wp-stats').textContent = `HP ${def.hp} · DPS ${def.dps} · 射程${def.range} · 护甲${def.armor}`;
+  const passiveLine = def.passiveId === 'plain_troop'
+    ? `<b>⚔ 常规战兵</b>：${def.passiveDesc}`
+    : `<b>${def.passiveIcon} 特性【${def.passiveName}】</b>${def.passiveDesc}`;
   $('wp-skill-box').innerHTML =
-    `<b>${def.passiveIcon} 觉醒被动【${def.passiveName}】</b>${def.passiveDesc}`
-    + (megaDef ? `<br><span style="color:#e9d5ff">🌟 升满Lv.100命中祭坛 → <b>${megaDef.name}</b>${onAltarNow ? ' (🔥本波已刷新!)' : ''}</span>` : '');
+    passiveLine
+    + (megaDef
+      ? `<br><span style="color:#ffe28a">★ 限定可超进核心 · 升满Lv.100命中祭坛 → <b>${megaDef.name}</b>${onAltarNow ? ' (🔥本波已刷新!)' : ''}</span>`
+      : `<br><span style="color:#94a3b8">⚔ 战术兵种 · 最高Lv.100（无超进形态，负责扛线/辅助/克制）</span>`);
 
   const catchBtn = $('btn-catch-wild');
   const legendBlocked = def.legendary && sim.human.hasLegendary;
@@ -1011,10 +1025,6 @@ function wireGameControls() {
   $('btn-toggle-scoreboard').addEventListener('click', () => {
     sfx.click();
     openSheet('drawer-scoreboard', null, renderScoreboardSheet);
-  });
-  $('btn-catch-all').addEventListener('click', () => {
-    hideWildPopup();
-    sim.catchAllWilds();
   });
   $('btn-toggle-map').addEventListener('click', () => {
     sfx.click();

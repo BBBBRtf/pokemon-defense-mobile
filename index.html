@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
   <link rel="icon" href="assets/sprites/relic_seal.png" type="image/png" />
-  <link rel="stylesheet" href="css/style.css?v=8" />
+  <link rel="stylesheet" href="css/style.css?v=9" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
@@ -38,23 +38,23 @@
       <div class="home-hero">
         <div class="emblem-kicker">DARK FANTASY TACTICAL DUEL</div>
         <h1 class="home-logo">暗渊灵契</h1>
-        <div class="home-logo-sub">ABYSSAL PACT · 电脑版规则还原</div>
+        <div class="home-logo-sub">ABYSSAL PACT · 遗迹决斗</div>
       </div>
 
       <div class="home-bottom-console">
         <div class="mode-cards-row" data-config="mode">
           <button class="mode-card" data-val="survival">
             <span class="mc-title">无尽生存</span>
-            <span class="mc-desc">850金 · 极限扛波</span>
+            <span class="mc-desc">650金 · 极限扛波</span>
           </button>
           <button class="mode-card active" data-val="fast_duel">
             <span class="mc-tag">推荐</span>
             <span class="mc-title">极速决斗</span>
-            <span class="mc-desc">2500金 · 开局全抓</span>
+            <span class="mc-desc">750金 · 精挑开局</span>
           </button>
           <button class="mode-card" data-val="duel">
             <span class="mc-title">标准决斗</span>
-            <span class="mc-desc">650金 · 经典节奏</span>
+            <span class="mc-desc">450金 · 经典节奏</span>
           </button>
         </div>
 
@@ -64,12 +64,12 @@
             <span id="home-area-title" class="area-pill-title">出生区域：P1 熔岩黑曜域</span>
             <span id="home-area-sub" class="area-pill-sub">防左邻 P10 · 攻右邻 P2（10大秘境任选）</span>
           </span>
-          <span class="rsp-edit">🗺 选择区域</span>
+          <span class="rsp-edit">选择区域 ▸</span>
         </button>
 
         <button id="btn-open-rules" class="rules-summary-pill">
-          <span id="home-rules-summary" class="rsp-text">收入300 · 40命 · 标准节奏 · 超进祭坛开 · 寻蛋开</span>
-          <span class="rsp-edit">⚙ 自定义规则</span>
+          <span id="home-rules-summary" class="rsp-text">收入200 · 40命 · 标准节奏 · 超进祭坛开 · 寻蛋开</span>
+          <span class="rsp-edit">自定义规则 ▸</span>
         </button>
 
         <div class="home-cta-row">
@@ -83,7 +83,7 @@
 
     <!-- ==================== 2. ZERO-OVERLAP 3-ZONE BATTLE SCREEN ==================== -->
     <section id="game-screen" class="screen">
-      <!-- ZONE 1: SLIM TOP HUD BAR -->
+      <!-- ZONE 1: FORGED OBSIDIAN & GOLD TOP HUD BAR -->
       <header class="battle-topbar">
         <div class="bt-left">
           <div class="wave-chip">
@@ -91,63 +91,82 @@
             <span id="hud-phase-dot" class="wc-phase prep">备战</span>
             <span id="hud-timer" class="wc-timer">00:35</span>
           </div>
-          <button id="btn-skip-prep" class="skip-wave-btn">开波▶</button>
+          <button id="btn-skip-prep" class="skip-wave-btn" title="提前开波">
+            <span>开波</span>
+            <svg class="hud-svg-xs" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2l7 4-7 4V2z" fill="currentColor"/></svg>
+          </button>
         </div>
 
         <div class="bt-center">
           <div class="stat-badge life" title="剩余生命">
-            <span class="sb-heart">♥</span>
+            <svg class="hud-svg-ico ruby" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M10 17.6l-1.3-1.2C4.2 12.4 1.6 10 1.6 6.8 1.6 4.2 3.6 2.2 6.2 2.2c1.5 0 2.9.7 3.8 1.9.9-1.2 2.3-1.9 3.8-1.9 2.6 0 4.6 2 4.6 4.6 0 3.2-2.6 5.6-7.1 9.6L10 17.6z" fill="url(#rubyHeartGrad)" stroke="#ffd0d0" stroke-width="1"/>
+              <defs><linearGradient id="rubyHeartGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff7a8a"/><stop offset="100%" stop-color="#b81d33"/></linearGradient></defs>
+            </svg>
             <span id="res-lives">40</span>
           </div>
           <div class="stat-badge gold" title="金币（每波+击杀赏金+存款利息）">
-            <span class="coin-dot"></span>
-            <span id="res-gold">2,500</span>
+            <svg class="hud-svg-ico coin" viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="8" fill="url(#goldCoinGrad)" stroke="#fff0b8" stroke-width="1.3"/>
+              <path d="M10 5.4L12.6 10 10 14.6 7.4 10z" fill="#7c4a08" opacity="0.72"/>
+              <defs><radialGradient id="goldCoinGrad" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#fff4bf"/><stop offset="55%" stop-color="#e5aa32"/><stop offset="100%" stop-color="#8c540b"/></radialGradient></defs>
+            </svg>
+            <span id="res-gold">750</span>
           </div>
           <div class="stat-badge master" title="太古神印上限（限1只神兽）">
-            <img src="assets/sprites/relic_seal.png" class="tiny-orb-ico" alt="" />
+            <svg class="hud-svg-ico relic" viewBox="0 0 20 20" aria-hidden="true">
+              <polygon points="10,1.8 17.2,5.9 17.2,14.1 10,18.2 2.8,14.1 2.8,5.9" fill="url(#relicGemGrad)" stroke="#f6d47d" stroke-width="1.4"/>
+              <polygon points="10,5.2 13.8,10 10,14.8 6.2,10" fill="#fff4d2" opacity="0.88"/>
+              <defs><linearGradient id="relicGemGrad" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#60c5f5"/><stop offset="100%" stop-color="#1e4e7a"/></linearGradient></defs>
+            </svg>
             <span id="res-legend">0/1</span>
           </div>
         </div>
 
         <div class="bt-right">
           <button id="btn-speed" class="top-mini-btn">1X</button>
-          <button id="btn-top-menu" class="top-mini-btn" title="菜单与图鉴">☰</button>
+          <button id="btn-top-menu" class="top-mini-btn" title="菜单与图鉴" aria-label="打开菜单">
+            <svg class="hud-svg-sm" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+          </button>
         </div>
       </header>
 
-      <!-- ZONE 2: FULL-HEIGHT UNOBSTRUCTED SEAMLESS FULL-WORLD STAGE (Pinch-Zoom + Pan Across All 10 Biomes!) -->
+      <!-- ZONE 2: FULL-HEIGHT UNOBSTRUCTED SEAMLESS FULL-WORLD STAGE -->
       <main class="battle-stage" id="battle-stage">
         <canvas id="game-canvas"></canvas>
 
-        <!-- Slim Floating Corner Chips -->
+        <!-- Sculpted Dark-Bronze Stage Corner Crests -->
         <div class="stage-corner-left">
           <button id="btn-toggle-scoreboard" class="corner-chip">
             <span id="chip-rank-dot" class="cc-dot" style="background:#e63946"></span>
-            <span id="chip-rank-text">10人榜 · 左攻右防</span>
+            <span id="chip-rank-text">P1 · #1/10 榜</span>
           </button>
           <span id="chip-army-text" class="corner-stat-chip">我军 0 · 野生 25</span>
         </div>
 
         <div class="stage-corner-right">
-          <button id="btn-catch-all" class="corner-chip catch-all-chip hidden">⚡ 全抓</button>
           <button id="btn-toggle-map" class="corner-chip map-chip">
-            <span id="chip-map-label">🗺 小地图/寻蛋</span>
+            <svg class="hud-svg-xs gold-ico" viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
+              <polygon points="8,3 9.7,8 8,13 6.3,8" fill="currentColor"/>
+            </svg>
+            <span id="chip-map-label">小地图 · 寻蛋</span>
           </button>
         </div>
 
-        <!-- Compact One-Handed Full-World Zoom Controls (Plus 2-finger pinch-to-zoom & wheel zoom!) -->
+        <!-- Cohesive Forged-Brass Spyglass Zoom Rail -->
         <div class="zoom-controls" aria-label="缩放视角">
-          <button id="btn-zoom-in" class="zoom-btn" title="放大视角">＋</button>
+          <button id="btn-zoom-in" class="zoom-btn" title="放大视角" aria-label="放大">＋</button>
           <button id="btn-zoom-reset" class="zoom-btn zoom-val" title="回到我方 / 切换视角">1.0×</button>
-          <button id="btn-zoom-out" class="zoom-btn" title="缩小视角（可拉小看全图）">－</button>
+          <button id="btn-zoom-out" class="zoom-btn" title="缩小视角（可拉小看全图）" aria-label="缩小">－</button>
           <button id="btn-zoom-world" class="zoom-btn zoom-world-btn" title="一键全图总览 / 回我方">全图</button>
         </div>
 
-        <!-- Compact Docked 10-Biome Minimap (Spoiler-free with live camera viewport box!) -->
+        <!-- Compact Docked 10-Biome Minimap -->
         <div class="desktop-minimap-dock" id="minimap-panel">
           <div class="mm-panel-head">
-            <span>全图小地图 · 自行寻蛋</span>
-            <button id="btn-close-map" class="mm-close-btn">✕</button>
+            <span>全图小地图 · 手动寻蛋</span>
+            <button id="btn-close-map" class="mm-close-btn" aria-label="关闭小地图">✕</button>
           </div>
           <canvas id="minimap-canvas" width="164" height="164"></canvas>
           <div class="minimap-bar">
@@ -163,7 +182,7 @@
 
         <!-- Spectating Other Biome / Central Plaza / Full World Banner -->
         <div id="spectate-banner" class="spectate-banner hidden">
-          <span id="spectate-text">全图总览 · 10大秘境场景</span>
+          <span id="spectate-text">✦ 全图总览 · 10大秘境场景</span>
           <button id="btn-return-home" class="skip-wave-btn">回我方</button>
         </div>
 
@@ -179,7 +198,7 @@
               <div id="wp-role-row" class="wp-role-row"></div>
               <div id="wp-stats" class="wp-stats">HP 240 · DPS 18 · 射程450</div>
             </div>
-            <button id="btn-close-wild" class="wp-close">✕</button>
+            <button id="btn-close-wild" class="wp-close" aria-label="关闭卡片">✕</button>
           </div>
           <div id="wp-skill-box" class="wp-skill-box"></div>
           <div class="wp-actions">
@@ -189,29 +208,39 @@
         </div>
       </main>
 
-      <!-- ZONE 3: FIXED-HEIGHT COMMERCIAL BOTTOM ACTION BAR -->
+      <!-- ZONE 3: SCULPTED FORGED-GOLD AAA COMMAND DOCK -->
       <footer class="battle-bottombar">
         <div id="bottom-nav-view" class="bottom-nav-grid">
           <button id="btn-open-army" class="nav-action-btn gold-nav">
-            <span class="nab-ico">⚔</span>
+            <span class="dock-medallion">
+              <img src="assets/ui/icon_army.jpg" class="dock-icon-img" alt="" />
+            </span>
             <span class="nab-lbl">军团布阵</span>
             <span id="army-evo-badge" class="nav-badge gold hidden">0</span>
           </button>
           <button id="btn-open-finder" class="nav-action-btn">
-            <span class="nab-ico">🔮</span>
+            <span class="dock-medallion">
+              <img src="assets/ui/icon_finder.jpg" class="dock-icon-img" alt="" />
+            </span>
             <span id="finder-btn-label" class="nab-lbl">搜寻:随机</span>
           </button>
-          <button id="btn-open-altar" class="nav-action-btn mega-nav">
-            <span class="nab-ico">🌟</span>
+          <button id="btn-open-altar" class="nav-action-btn mega-nav dock-btn-hero">
+            <span class="dock-medallion hero-medallion">
+              <img src="assets/ui/icon_altar.jpg" class="dock-icon-img" alt="" />
+            </span>
             <span class="nab-lbl">超进祭坛</span>
             <span id="altar-ready-badge" class="nav-badge mega hidden">0</span>
           </button>
           <button id="btn-goto-plaza" class="nav-action-btn plaza-nav">
-            <span class="nab-ico">🏛</span>
+            <span class="dock-medallion">
+              <img src="assets/ui/icon_plaza.jpg" class="dock-icon-img" alt="" />
+            </span>
             <span id="plaza-nav-label" class="nab-lbl">中央广场</span>
           </button>
           <button id="btn-world-overview" class="nav-action-btn overview-nav">
-            <span class="nab-ico">🗺</span>
+            <span class="dock-medallion">
+              <img src="assets/ui/icon_world.jpg" class="dock-icon-img" alt="" />
+            </span>
             <span id="overview-nav-label" class="nab-lbl">全图总览</span>
           </button>
         </div>
@@ -225,11 +254,11 @@
                 <span id="sel-name" class="sel-name">烈焰火精灵 Lv.1</span>
                 <span id="sel-types" class="sel-types"></span>
               </div>
-              <div id="sel-stats" class="sel-stats">⚔中排 · 焚世焦热</div>
+              <div id="sel-stats" class="sel-stats">中排 · 焚世焦热</div>
             </div>
           </div>
           <div id="sel-actions" class="ub-actions"></div>
-          <button id="btn-deselect-unit" class="ub-close" title="返回功能栏">✕</button>
+          <button id="btn-deselect-unit" class="ub-close" title="返回功能栏" aria-label="返回功能栏">✕</button>
         </div>
       </footer>
 
@@ -260,8 +289,8 @@
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">🌟 本波超级进化祭坛（7格每波刷新）</div>
-            <div class="sheet-sub">必须先将特定灵兽升满 Lv.100，且本波刷新到对应祭坛才可免费超进</div>
+            <div class="sheet-title">★ 本波超级进化祭坛（7格每波刷新）</div>
+            <div class="sheet-sub">仅特定 15 只超进核心可升满 Lv.100 免费超进（每种限1只），其余为 Lv.100 战术兵种</div>
           </div>
           <div class="sheet-head-right">
             <button id="btn-auto-mega" class="switch-btn mini">自动超进 关</button>
@@ -343,7 +372,7 @@
         <div class="sheet-header">
           <div>
             <div class="sheet-title">⚙ 自定义对局规则（6 项经典设定）</div>
-            <div id="mode-summary" class="sheet-sub">极速决斗 · 初始2500金 · 16~24G全场可抓 · 25波停薪 · 3%利息</div>
+            <div id="mode-summary" class="sheet-sub">极速决斗 · 初始750金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 3%利息</div>
           </div>
           <button class="sheet-close" data-close="modal-rules">✕</button>
         </div>
@@ -351,10 +380,10 @@
           <div class="config-group">
             <div class="config-label">回合收入（每波 = 收入 × 波次）</div>
             <div class="seg-row four" data-config="income">
-              <button class="seg-btn" data-val="150">150</button>
-              <button class="seg-btn" data-val="200">200</button>
+              <button class="seg-btn" data-val="120">120</button>
+              <button class="seg-btn" data-val="160">160</button>
+              <button class="seg-btn active" data-val="200">200</button>
               <button class="seg-btn" data-val="250">250</button>
-              <button class="seg-btn active" data-val="300">300</button>
             </div>
           </div>
 
@@ -441,7 +470,7 @@
           </div>
           <div class="type-rules-grid">
             <div class="tr-box"><strong>克制循环：</strong>顺时针克制造成 <span class="gold-text">200% 伤害</span>，逆时针被克仅 <span class="red-text">50% 伤害</span>。</div>
-            <div class="tr-box"><strong>超级进化规则：</strong>须先将特定灵兽升满至 <b>Lv.100</b>，且本波中央广场 7 格祭坛刷新到它时即可免费超进！</div>
+            <div class="tr-box"><strong>超级进化规则：</strong>全图仅 <b>15 只特定王牌核心</b>（带 ✦ 标记）可升满 Lv.100 后命中 7 格祭坛免费超进（每种限 1 只）；其余 30 只为兵种小将（含少量小幅全员加攻、打斗短时提攻速及常规白板战兵）。</div>
             <div class="tr-box"><strong>第10波魔窟霸主 & 全图寻蛋：</strong>第10波起每波中央法阵都会向全图所有存活玩家派出越来越强的魔窟霸主分出胜负；支持双指拉小看全图10大独立场景，手动全图寻蛋！</div>
           </div>
         </div>
@@ -453,8 +482,8 @@
       <div class="modal-card codex-modal-card">
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">📖 灵兽图鉴 · 觉醒被动 & 🌟超级进化路线</div>
-            <div class="sheet-sub">升至2阶觉醒专属被动 · 升满Lv.100且命中本波7格祭坛可免费超进</div>
+            <div class="sheet-title">📖 灵兽图鉴 · 兵种定位 & 🌟15大超进核心</div>
+            <div class="sheet-sub">仅15只核心可满级超进（每种限1只）· 兵种含少量小幅光环、短时提速与常规战兵</div>
           </div>
           <button class="sheet-close" data-close="modal-codex">✕</button>
         </div>
@@ -464,6 +493,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=8"></script>
+  <script type="module" src="js/main.js?v=9"></script>
 </body>
 </html>
