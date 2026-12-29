@@ -1101,43 +1101,35 @@ export const LEGENDARIES = BUILT.legendaries;
 export const SEMI_LEGENDARIES = BUILT.semiLegendaries;
 export const RELIC_EXCLUSIVES = BUILT.relicExclusives;
 
-// 7 Rotating Trade Plaza Slots (Normal Stage 2 / Semi-Mythic / Relic jumps — NEVER bypasses Max-Level MEGA rule!)
-export const TRADE_SLOTS = [
-  [
-    { give: 'FlameSprite',  giveZh: '烈焰火精灵', getId: 'ash_imp_2' },
-    { give: 'MagCoil',      giveZh: '磁暴魔偶',   getId: 'mag_coil_2' },
-    { give: 'FrostGolem',   giveZh: '寒霜晶卫',   getId: 'frost_golem_2' },
-  ],
-  [
-    { give: 'VoltOrb',      giveZh: '雷核爆球',   getId: 'plasma_mine_1' },
-    { give: 'ThornEnt',     giveZh: '荆棘树卫',   getId: 'thorn_ent_2' },
-    { give: 'VoidWraith',   giveZh: '幽冥影鬼',   getId: 'void_wraith_2' },
-  ],
-  [
-    { give: 'SparkLynx',    giveZh: '迅雷影豹',   getId: 'shadow_blade_2' },
-    { give: 'GlacierCub',   giveZh: '冰刺幼兽',   getId: 'glacial_wolf_1' },
-    { give: 'CinderFox',    giveZh: '赤焰灵狐',   getId: 'flame_phoenix_1' },
-  ],
-  [
-    { give: 'TideCrab',     giveZh: '沧澜钳魔',   getId: 'steel_behemoth_2' },
-    { give: 'VenomSerpent', giveZh: '毒牙幼蛇',   getId: 'corrosive_maw_1' },
-    { give: 'RockGolem',    giveZh: '碎岩傀儡',   getId: 'iron_titan_2' },
-  ],
-  [
-    { give: 'StormTotem',   giveZh: '雷鸣图腾',   getId: 'storm_totem_2' },
-    { give: 'BloomSpirit',  giveZh: '灵花祭司',   getId: 'aurora_serpent_1' },
-    { give: 'MindEye',      giveZh: '魔瞳魔偶',   getId: 'mind_eye_2' },
-  ],
-  [
-    { give: 'InfernoSprite',giveZh: '焚焰火灵王', getId: 'ash_imp_3' },
-    { give: 'ArcCore',      giveZh: '弧光磁核',   getId: 'mag_coil_3' },
-    { give: 'GlacierGuard', giveZh: '永冻堡垒',   getId: 'frost_golem_3' },
-  ],
-  [
-    { give: 'SkyHawk',      giveZh: '苍穹猎鹰',   getId: 'thunder_drake_1' },
-    { give: 'FistMonk',     giveZh: '斗气武徒',   getId: 'steel_serpent_1' },
-    { give: 'AstralMage',   giveZh: '星界学徒',   getId: 'astral_dragon_1' },
-  ],
+// Authentic PC 7-Pedestal Rotating MEGA Evolution Altar (1 pedestal per element, refreshes every wave!)
+// Strict PC Rules:
+//   1. Only SPECIFIC Lv.100 MAX creatures matching one of the 7 pedestals currently refreshed THIS wave can MEGA Evolve!
+//   2. Built directly from UNITS so every single family's Lv.100 MAX -> MEGA path is represented cleanly.
+export const MEGA_ALTAR_SLOTS = ELEMENT_CYCLE.map(elKey => {
+  const candidates = Object.values(UNITS)
+    .filter(u => u.isMaxNormal && u.megaId && UNITS[u.megaId] && u.atk === elKey)
+    .map(u => ({
+      needId: u.id,
+      needName: u.name,
+      megaId: u.megaId,
+      megaName: UNITS[u.megaId].name,
+      el: elKey,
+      isElite: Boolean(u.legendary || u.semiLegendary || u.relicOnly),
+    }));
+  return candidates;
+});
+
+// Escalating Central Plaza Hexagram Boss Roster ("后期图片上这个区会刷出怪 一次比一次强")
+// Spawns right inside the glowing hexagram circle in Central Plaza from Wave 5 onward, scaling endlessly stronger!
+export const PLAZA_BOSS_ROSTER = [
+  { typeId: 'magma_brute_3',     title: '一阶遗迹炎魔',   hpMult: 1.6,  dmgMult: 1.15, goldReward: 650,  berryReward: 220 },
+  { typeId: 'frost_golem_3',     title: '二阶永冬巨像',   hpMult: 2.3,  dmgMult: 1.35, goldReward: 950,  berryReward: 320 },
+  { typeId: 'thunder_drake_2',   title: '三阶暴雷魔龙',   hpMult: 3.1,  dmgMult: 1.55, goldReward: 1300, berryReward: 440 },
+  { typeId: 'inferno_wyrm_2',    title: '四阶炼狱炎龙王', hpMult: 3.4,  dmgMult: 1.55, goldReward: 1700, berryReward: 560 },
+  { typeId: 'frost_phoenix_2',   title: '五阶绝零冰凰皇', hpMult: 4.2,  dmgMult: 1.75, goldReward: 2200, berryReward: 700 },
+  { typeId: 'obsidian_god_mega', title: '六阶MEGA黑曜皇', hpMult: 3.2,  dmgMult: 1.45, goldReward: 2800, berryReward: 900 },
+  { typeId: 'chrono_dragon_mega',title: '七阶MEGA时空神', hpMult: 4.2,  dmgMult: 1.65, goldReward: 3500, berryReward: 1150 },
+  { typeId: 'eclipse_overlord_mega', title: '终末苍穹星神', hpMult: 5.5, dmgMult: 1.9, goldReward: 4500, berryReward: 1500 },
 ];
 
 // Progressive Survival Wave Bosses (30 curated waves: Lv.1 swarms -> Stage 2 -> Lv.100 MAX -> MEGA Boss Climax!)
@@ -1152,3 +1144,4 @@ export const SURVIVAL_WAVES = [
 
 // Export compact family list for the in-game Creature Codex / Mega Evolution Guide!
 export const CODEX_FAMILIES = Object.values(UNITS).filter(u => u.stage === 1 && !u.isMega);
+

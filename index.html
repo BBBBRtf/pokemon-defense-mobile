@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
   <link rel="icon" href="assets/sprites/relic_seal.png" type="image/png" />
-  <link rel="stylesheet" href="css/style.css?v=5" />
+  <link rel="stylesheet" href="css/style.css?v=6" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
@@ -16,7 +16,6 @@
     <section id="lobby-screen" class="screen active">
       <div class="lobby-vignette"></div>
 
-      <!-- Clean Top Header Bar -->
       <header class="home-topbar">
         <div class="player-pill" id="btn-open-seats-modal">
           <div class="player-avatar-ring">P1</div>
@@ -36,16 +35,13 @@
         </div>
       </header>
 
-      <!-- Dramatic Center Title Over The 3 Titans Key Art -->
       <div class="home-hero">
         <div class="emblem-kicker">DARK FANTASY TACTICAL DUEL</div>
         <h1 class="home-logo">暗渊灵契</h1>
-        <div class="home-logo-sub">ABYSSAL PACT · 升满超进 · 全员动态</div>
+        <div class="home-logo-sub">ABYSSAL PACT · 电脑版规则还原</div>
       </div>
 
-      <!-- Clean Commercial Bottom Play Console -->
       <div class="home-bottom-console">
-        <!-- 3 Sleek Game Mode Selector Cards -->
         <div class="mode-cards-row" data-config="mode">
           <button class="mode-card" data-val="survival">
             <span class="mc-title">无尽生存</span>
@@ -62,13 +58,11 @@
           </button>
         </div>
 
-        <!-- Compact 1-Line Rules Summary Pill -->
         <button id="btn-open-rules" class="rules-summary-pill">
-          <span id="home-rules-summary" class="rsp-text">收入300 · 40命 · 标准节奏 · 融合开 · 寻匣开</span>
+          <span id="home-rules-summary" class="rsp-text">收入300 · 40命 · 标准节奏 · 超进祭坛开 · 寻蛋开</span>
           <span class="rsp-edit">⚙ 自定义规则</span>
         </button>
 
-        <!-- Primary Commercial Play CTA -->
         <div class="home-cta-row">
           <button id="btn-start-game" class="btn-play-main">
             <span class="bpm-glow"></span>
@@ -116,7 +110,7 @@
         </div>
       </header>
 
-      <!-- ZONE 2: FULL-HEIGHT UNOBSTRUCTED TOUCH BATTLEFIELD STAGE -->
+      <!-- ZONE 2: FULL-HEIGHT UNOBSTRUCTED TOUCH BATTLEFIELD STAGE (Pinch-Zoom + Pan!) -->
       <main class="battle-stage" id="battle-stage">
         <canvas id="game-canvas"></canvas>
 
@@ -130,21 +124,26 @@
         </div>
 
         <div class="stage-corner-right">
-          <button id="btn-catch-all" class="corner-chip catch-all-chip hidden">⚡ 一键全抓</button>
+          <button id="btn-catch-all" class="corner-chip catch-all-chip hidden">⚡ 全抓</button>
           <button id="btn-toggle-map" class="corner-chip map-chip">
-            <span id="chip-map-label">🗺 全图/广场</span>
-            <span id="chip-ball-dot" class="ball-alert-dot hidden">匣!</span>
+            <span id="chip-map-label">🗺 小地图/寻蛋</span>
           </button>
         </div>
 
-        <!-- Compact Docked Minimap -->
+        <!-- Compact One-Handed Zoom Controls (Plus full 2-finger pinch-to-zoom & wheel zoom!) -->
+        <div class="zoom-controls" aria-label="缩放视角">
+          <button id="btn-zoom-in" class="zoom-btn" title="放大视角">＋</button>
+          <button id="btn-zoom-reset" class="zoom-btn zoom-val" title="还原视角">1.0×</button>
+          <button id="btn-zoom-out" class="zoom-btn" title="缩小视角">－</button>
+        </div>
+
+        <!-- Compact Docked 10-Lane Minimap (Spoiler-free for Manual Mystic Egg Hunting!) -->
         <div class="desktop-minimap-dock" id="minimap-panel">
           <div class="mm-panel-head">
-            <span>10赛道小地图</span>
+            <span>10赛道小地图 · 自行寻蛋</span>
             <button id="btn-close-map" class="mm-close-btn">✕</button>
           </div>
           <canvas id="minimap-canvas" width="164" height="164"></canvas>
-          <div id="minimap-ball-ping" class="minimap-ball-ping hidden">魂匣刷新!</div>
           <div class="minimap-bar">
             <button id="btn-cam-home" class="mm-btn active">我方</button>
             <button id="btn-cam-left" class="mm-btn">左邻</button>
@@ -156,29 +155,30 @@
         <!-- Compact Broadcast Ribbon -->
         <div id="broadcast-banner" class="broadcast-banner hidden"></div>
 
-        <!-- Spectating Other Lane Banner -->
+        <!-- Spectating Other Lane / Central Plaza Banner (with Boss Raid CTA!) -->
         <div id="spectate-banner" class="spectate-banner hidden">
-          <span id="spectate-text">侦察中</span>
+          <span id="spectate-text">中央遗迹广场</span>
+          <button id="btn-raid-plaza-boss" class="boss-raid-btn hidden">⚔ 派军团讨伐</button>
           <button id="btn-return-home" class="skip-wave-btn">回我方</button>
         </div>
 
-        <!-- Floating Wild Creature Card with Crystal-Clear Row + Signature Skill Explanation! -->
+        <!-- Floating Wild Creature Card -->
         <div id="wild-popup" class="wild-popup hidden">
           <div class="wp-top-row">
             <div class="portrait-frame small"><img id="wp-portrait" src="" alt="" /></div>
             <div class="wp-info-col">
               <div class="wp-header">
-                <span id="wp-name" class="wp-name">磁暴魔偶</span>
+                <span id="wp-name" class="wp-name">烈焰火精灵</span>
                 <span id="wp-types" class="wp-types"></span>
               </div>
               <div id="wp-role-row" class="wp-role-row"></div>
-              <div id="wp-stats" class="wp-stats">HP 340 · DPS 18 · 射程340</div>
+              <div id="wp-stats" class="wp-stats">HP 240 · DPS 18 · 射程450</div>
             </div>
             <button id="btn-close-wild" class="wp-close">✕</button>
           </div>
           <div id="wp-skill-box" class="wp-skill-box"></div>
           <div class="wp-actions">
-            <button id="btn-catch-wild" class="wp-btn catch">契约 70G (100%)</button>
+            <button id="btn-catch-wild" class="wp-btn catch">契约 20G (100%)</button>
             <button id="btn-rock-wild" class="wp-btn rock">驱赶</button>
           </div>
         </div>
@@ -186,7 +186,6 @@
 
       <!-- ZONE 3: FIXED-HEIGHT COMMERCIAL BOTTOM ACTION BAR -->
       <footer class="battle-bottombar">
-        <!-- Default 5-Button Mobile Game Action Bar -->
         <div id="bottom-nav-view" class="bottom-nav-grid">
           <button id="btn-open-army" class="nav-action-btn gold-nav">
             <span class="nab-ico">⚔</span>
@@ -201,27 +200,27 @@
             <span class="nab-ico">🫐</span>
             <span class="nab-lbl">灵果科技</span>
           </button>
-          <button id="btn-open-trade" class="nav-action-btn">
-            <span class="nab-ico">⇄</span>
-            <span class="nab-lbl">融合广场</span>
-            <span id="trade-ready-badge" class="nav-badge red hidden">0</span>
+          <button id="btn-open-altar" class="nav-action-btn mega-nav">
+            <span class="nab-ico">🌟</span>
+            <span class="nab-lbl">超进祭坛</span>
+            <span id="altar-ready-badge" class="nav-badge mega hidden">0</span>
           </button>
-          <button id="btn-hunt-radar" class="nav-action-btn hunt-nav">
-            <img src="assets/sprites/soul_orb.png" class="nab-orb-img" alt="" />
-            <span id="hunt-radar-label" class="nab-lbl">秘境魂匣</span>
+          <button id="btn-goto-plaza" class="nav-action-btn plaza-nav">
+            <span class="nab-ico">🗺</span>
+            <span id="plaza-nav-label" class="nab-lbl">中央广场</span>
           </button>
         </div>
 
-        <!-- Selected Owned Unit Bar (Shows Role + Skill Hint + Evolve/Sell!) -->
+        <!-- Selected Owned Unit Bar -->
         <div id="unit-selected-view" class="unit-bar-view hidden">
           <div class="ub-left">
             <div class="portrait-frame small"><img id="sel-portrait" src="" alt="" /></div>
             <div class="ub-meta">
               <div class="ub-name-row">
-                <span id="sel-name" class="sel-name">磁暴魔偶 Lv.1</span>
+                <span id="sel-name" class="sel-name">烈焰火精灵 Lv.1</span>
                 <span id="sel-types" class="sel-types"></span>
               </div>
-              <div id="sel-stats" class="sel-stats">⚔中排 · 弧光雷网 · 拖动摆阵</div>
+              <div id="sel-stats" class="sel-stats">⚔中排 · 焚世焦热</div>
             </div>
           </div>
           <div id="sel-actions" class="ub-actions"></div>
@@ -232,13 +231,13 @@
       <!-- ================= CLEAN BOTTOM-SHEET DRAWERS ================= -->
       <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
 
-      <!-- Sheet 1: Mobile Army Manager, Awakened Passives & Strict Max-Level MEGA Evolution -->
+      <!-- Sheet 1: Mobile Army Manager & Smart 3-Row Formation -->
       <div id="drawer-army" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">⚔ 军团总管 · 升阶觉醒 & 🌟超级进化</div>
-            <div id="army-threat-bar" class="sheet-sub">升至2阶觉醒被动 · 升满Lv.100解锁MEGA超级进化</div>
+            <div class="sheet-title">⚔ 军团总管 · 升阶觉醒 & 布阵</div>
+            <div id="army-threat-bar" class="sheet-sub">升2阶觉醒被动 · 升满Lv.100且命中本波7格祭坛可超进</div>
           </div>
           <button class="sheet-close" data-close="drawer-army">✕</button>
         </div>
@@ -251,24 +250,24 @@
         <div id="army-group-list" class="sheet-scroll-list"></div>
       </div>
 
-      <!-- Sheet 2: 7-Slot Shared Fusion Trade Plaza -->
-      <div id="drawer-trade" class="game-sheet hidden">
+      <!-- Sheet 2: PC-Authentic 7-Pedestal Rotating MEGA Evolution Altar (NO Fusion!) -->
+      <div id="drawer-altar" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">⇄ 本波共享融合祭坛 (7格轮换)</div>
-            <div class="sheet-sub">持有配方灵兽即可直接跨阶跃升稀有精英</div>
+            <div class="sheet-title">🌟 本波超级进化祭坛（7格每波刷新）</div>
+            <div class="sheet-sub">必须先将特定灵兽升满 Lv.100，且本波刷新到对应祭坛才可免费超进</div>
           </div>
           <div class="sheet-head-right">
-            <button id="btn-auto-trade" class="switch-btn mini on">自动融合 开</button>
-            <button class="sheet-close" data-close="drawer-trade">✕</button>
+            <button id="btn-auto-mega" class="switch-btn mini">自动超进 关</button>
+            <button class="sheet-close" data-close="drawer-altar">✕</button>
           </div>
         </div>
-        <div id="trade-slots-list" class="sheet-scroll-list"></div>
-        <div class="sheet-footer-chain">荒兽→雷霆→霜水→烈焰→翠毒→虚空→岩钢→荒兽 | 太古龙抗火弱霜</div>
+        <div id="altar-slots-list" class="sheet-scroll-list"></div>
+        <div class="sheet-footer-chain">荒兽→雷霆→霜水→烈焰→翠毒→虚空→岩钢→荒兽 | 每波自动刷新7格超进位</div>
       </div>
 
-      <!-- Sheet 3: Essence Harvester & 28 Elemental Upgrades -->
+      <!-- Sheet 3: Essence Harvester & Elemental Tech -->
       <div id="drawer-berry" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
@@ -295,7 +294,7 @@
         <div class="sheet-header">
           <div>
             <div class="sheet-title">🔮 灵兽搜寻图腾（×2）</div>
-            <div class="sheet-sub">设定每波结束后野生园新刷 3 只灵兽的系别偏向</div>
+            <div class="sheet-sub">设定每波结束后野生园新刷 4 只灵兽的系别偏向</div>
           </div>
           <button class="sheet-close" data-close="drawer-finder">✕</button>
         </div>
@@ -314,8 +313,8 @@
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">🏆 10人生存榜 · 点击侦察赛道</div>
-            <div class="sheet-sub">左邻攻我 · 我攻右邻 · 生命归零淘汰</div>
+            <div class="sheet-title">🏆 10人生存榜 · 点击切换赛道寻蛋/侦察</div>
+            <div class="sheet-sub">左邻攻我 · 我攻右邻 · 切各赛道可亲手寻找隐藏神秘灵蛋</div>
           </div>
           <button class="sheet-close" data-close="drawer-scoreboard">✕</button>
         </div>
@@ -330,7 +329,7 @@
           <button class="sheet-close" data-close="drawer-menu">✕</button>
         </div>
         <div class="menu-sheet-body">
-          <button id="btn-menu-codex" class="menu-row-btn">📖 灵兽图鉴 & 专属技能布阵指南</button>
+          <button id="btn-menu-codex" class="menu-row-btn">📖 灵兽图鉴 & 觉醒被动/MEGA路线</button>
           <button id="btn-menu-types" class="menu-row-btn">✦ 查看 8 大系别克制循环</button>
           <button id="btn-menu-arrange" class="menu-row-btn">⚡ 一键智能三排布阵（前坦/中群/后射）</button>
           <button id="btn-mute" class="menu-row-btn">🔊 音效：已开启</button>
@@ -360,7 +359,7 @@
         <div class="sheet-header">
           <div>
             <div class="sheet-title">⚙ 自定义对局规则（6 项经典设定）</div>
-            <div id="mode-summary" class="sheet-sub">极速决斗 · 初始2500金 · 25野生 · 25波停薪 · 2%利息</div>
+            <div id="mode-summary" class="sheet-sub">极速决斗 · 初始2500金 · 16~24G全场可抓 · 25波停薪 · 3%利息</div>
           </div>
           <button class="sheet-close" data-close="modal-rules">✕</button>
         </div>
@@ -387,25 +386,25 @@
           <div class="config-group">
             <div class="config-label">波次节奏（开局准备 / 波间备战）</div>
             <div class="seg-row four" data-config="pace">
-              <button class="seg-btn" data-val="slow">慢速<small>60/30s</small></button>
-              <button class="seg-btn active" data-val="average">标准<small>40/25s</small></button>
-              <button class="seg-btn" data-val="fast">极速<small>20/20s</small></button>
-              <button class="seg-btn" data-val="super_fast">超快<small>15/10s</small></button>
+              <button class="seg-btn" data-val="slow">慢速<small>55/28s</small></button>
+              <button class="seg-btn active" data-val="average">标准<small>35/22s</small></button>
+              <button class="seg-btn" data-val="fast">极速<small>20/16s</small></button>
+              <button class="seg-btn" data-val="super_fast">超快<small>14/10s</small></button>
             </div>
           </div>
 
           <div class="config-toggles">
             <div class="toggle-item">
               <div>
-                <div class="toggle-title">融合祭坛</div>
-                <div class="toggle-desc">7格轮换 · 波间+5s</div>
+                <div class="toggle-title">7格超进祭坛</div>
+                <div class="toggle-desc">每波刷新 · 升满超进</div>
               </div>
-              <button id="toggle-trade" class="switch-btn on">开启</button>
+              <button id="toggle-altar" class="switch-btn on">开启</button>
             </div>
             <div class="toggle-item">
               <div>
-                <div class="toggle-title">秘境魂匣争夺</div>
-                <div class="toggle-desc">全图藏匣 · 含星界魔神</div>
+                <div class="toggle-title">全图手动寻蛋</div>
+                <div class="toggle-desc">随机藏蛋 · 眼力争夺</div>
               </div>
               <button id="toggle-hunt" class="switch-btn on">开启</button>
             </div>
@@ -428,7 +427,7 @@
         </div>
         <div class="rules-modal-body">
           <div id="seats-top" class="seats-row"></div>
-          <div class="seats-loop-bar">◀ 防左邻来袭 &nbsp; · &nbsp; 暗渊遗迹广场 &nbsp; · &nbsp; 镜像攻右邻 ▶</div>
+          <div class="seats-loop-bar">◀ 防左邻来袭 &nbsp; · &nbsp; 中央遗迹广场（霸主魔窟 + 7格超进） &nbsp; · &nbsp; 镜像攻右邻 ▶</div>
           <div id="seats-bottom" class="seats-row"></div>
         </div>
       </div>
@@ -454,20 +453,20 @@
           </div>
           <div class="type-rules-grid">
             <div class="tr-box"><strong>克制循环：</strong>顺时针克制造成 <span class="gold-text">200% 伤害</span>，逆时针被克仅 <span class="red-text">50% 伤害</span>。</div>
-            <div class="tr-box"><strong>太古龙护甲：</strong>抵抗烈焰（仅受72%伤），但弱于霜水（受135%伤），其余均 100%。</div>
-            <div class="tr-box"><strong>布阵诀窍：</strong>选中/拖动灵兽会高亮显示<b>推荐站位区与射程/雷网/光环圈</b>！🛡️前排抗伤反冻、⚔中排雷网/刺客、🏹后排狙杀/治疗。</div>
+            <div class="tr-box"><strong>超级进化规则：</strong>须先将特定灵兽升满至 <b>Lv.100</b>，且本波中央广场 7 格祭坛刷新到它时即可免费超进！</div>
+            <div class="tr-box"><strong>中央广场霸主 & 寻蛋：</strong>后期中央法阵会不断刷出越来越强的遗迹霸主；神秘灵蛋随机藏在全图各赛道/广场角落，双指缩放拖动亲自寻找！</div>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- NEW Modal: Original 38-Family Creature Codex, Passives & MEGA Evolution Guide! -->
+    <!-- Modal: Creature Codex -->
     <div id="modal-codex" class="modal-overlay hidden">
       <div class="modal-card codex-modal-card">
         <div class="sheet-header">
           <div>
             <div class="sheet-title">📖 灵兽图鉴 · 觉醒被动 & 🌟超级进化路线</div>
-            <div class="sheet-sub">升至2阶觉醒专属被动 · 升满Lv.100解锁MEGA超级进化</div>
+            <div class="sheet-sub">升至2阶觉醒专属被动 · 升满Lv.100且命中本波7格祭坛可免费超进</div>
           </div>
           <button class="sheet-close" data-close="modal-codex">✕</button>
         </div>
@@ -477,6 +476,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=5"></script>
+  <script type="module" src="js/main.js?v=6"></script>
 </body>
 </html>

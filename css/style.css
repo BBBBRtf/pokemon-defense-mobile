@@ -526,20 +526,6 @@ html, body {
   border: 1px solid rgba(255, 255, 255, 0.1);
   cursor: pointer;
 }
-.minimap-ball-ping {
-  position: absolute;
-  top: 30px;
-  left: 12px;
-  background: rgba(196, 28, 28, 0.92);
-  border: 1px solid #ffa3a3;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 800;
-  padding: 1px 6px;
-  border-radius: 4px;
-  pointer-events: none;
-  animation: pulseGlow 1.1s infinite;
-}
 .minimap-bar {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1507,9 +1493,78 @@ html, body {
 
 @media (prefers-reduced-motion: reduce) {
   .ball-alert-dot,
-  .minimap-ball-ping,
   .nav-badge.red {
     animation: none;
   }
 }
+
+/* ==================== ZOOM CONTROLS, PLAZA BOSS RAID & 7-SLOT MEGA ALTAR ==================== */
+.zoom-controls {
+  position: absolute;
+  right: 10px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 18;
+}
+.zoom-btn {
+  width: 34px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(214, 174, 92, 0.45);
+  background: rgba(11, 17, 26, 0.84);
+  backdrop-filter: blur(6px);
+  color: var(--gold-hi);
+  font-size: 14px;
+  font-weight: 900;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.zoom-btn.zoom-val {
+  font-size: 10px;
+  color: var(--text-mid);
+  height: 24px;
+}
+.zoom-btn:active { transform: scale(0.93); }
+
+.boss-raid-btn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #ff8fa3;
+  background: linear-gradient(180deg, #b91c40, #690c24);
+  color: #fff0f3;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.boss-raid-btn:active { transform: scale(0.95); }
+
+.nav-action-btn.mega-nav {
+  border-color: rgba(192, 132, 252, 0.55);
+  background: linear-gradient(180deg, #32194a 0%, #180d28 100%);
+  color: #f3e8ff;
+}
+.nav-action-btn.plaza-nav.boss-live {
+  border-color: #ff6b81;
+  background: linear-gradient(180deg, #5e1424 0%, #260911 100%);
+  color: #ffe5ec;
+}
+
+.altar-hot-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.42), rgba(245, 158, 11, 0.42));
+  border: 1px solid #fde047;
+  color: #fef08a;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
 

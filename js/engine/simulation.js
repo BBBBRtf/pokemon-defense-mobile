@@ -1,20 +1,21 @@
-// Core 10-Player Cyclic Clone Combat, Awakened Passives & Strict Max-Level MEGA Evolution Engine
+// Core 10-Player Cyclic Clone Combat, Awakened Passives, PC 7-Slot Rotating MEGA Altar,
+// Escalating Central Plaza Hexagram Bosses & Manual Mystic Egg Hunt Engine!
 // 《暗渊灵契 · 遗迹决斗》 ABYSSAL PACT: RELIC DUEL
 
 import {
   ELEMENTS,
   ELEMENT_CYCLE,
   BERRY_TECH_TYPES,
-  PASSIVE_INFO,
+  MEGA_ALTAR_SLOTS,
+  PLAZA_BOSS_ROSTER,
   RELIC_EXCLUSIVES,
   WILD_POOLS,
   LEGENDARIES,
-  TRADE_SLOTS,
   SURVIVAL_WAVES,
   UNITS,
   getTypeMultiplier,
 } from '../data/creatures.js';
-import { ZONES } from './renderer.js';
+import { ZONES, PLAZA_HEX_CENTER } from './renderer.js';
 import { sfx } from './audio.js';
 import {
   resolveVisualSchool,
@@ -55,7 +56,7 @@ export class GameSimulation {
       income: Number(config.income || 300),   // 150 | 200 | 250 | 300
       lives: Number(config.lives || 40),      // 20 | 30 | 40
       pace: config.pace || 'average',         // 'slow' | 'average' | 'fast' | 'super_fast'
-      trade: config.trade !== false,
+      megaAltar: config.megaAltar !== false && config.trade !== false,
       hunt: config.hunt !== false,
     };
     this.cb = callbacks;
@@ -67,53 +68,70 @@ export class GameSimulation {
       super_fast: { initPrep: 14, wavePrep: 10 },
     };
     const pTiming = paceMap[this.config.pace] || paceMap.average;
-    this.tradeBonusSec = this.config.trade ? 4 : 0;
+    this.altarBonusSec = this.config.megaAltar ? 4 : 0;
     this.initPrepSec = pTiming.initPrep;
-    this.wavePrepSec = pTiming.wavePrep + this.tradeBonusSec;
+    this.wavePrepSec = pTiming.wavePrep + this.altarBonusSec;
 
-    // PC-paced opening economy: cheap Lv.1 wilds (16~24G) let you sweep the whole wild pen on Wave 1
-    // AND immediately evolve a Fire Spirit / Carry to Stage 2 to awaken its map-burning passive!
     if (this.config.mode === 'fast_duel') {
       this.startGold = 2500;
       this.startWilds = 25;
       this.incomeCapWave = 25;
       this.interestPct = 3;
+      this.bossUnlockWave = 4; // Central Hexagram Boss awakens early in Fast Duel!
     } else if (this.config.mode === 'duel') {
       this.startGold = 650;
       this.startWilds = 15;
       this.incomeCapWave = 50;
       this.interestPct = 5;
+      this.bossUnlockWave = 5;
     } else {
       this.startGold = 850;
       this.startWilds = 25;
       this.incomeCapWave = 50;
       this.interestPct = 10;
+      this.bossUnlockWave = 5;
     }
 
     this.wave = 1;
     this.phase = 'prep'; // 'prep' | 'battle' | 'gameover'
     this.timer = this.initPrepSec;
     this.speedMult = 1;
-    this.autoTrade = true;
+    this.autoMega = false; // Like WC3 -ta toggle: off by default so player enjoys spotting & clicking 7-pedestal MEGA!
     this.totalInterestEarned = 0;
     this.totalCaught = 0;
-    this.totalTrades = 0;
     this.totalMegas = 0;
-    this.relicsFound = 0;
+    this.bossesSlain = 0;
+    this.eggsFound = 0;
     this.goldReserve = 0;
     this._hudDirtyTimer = 0;
 
-    this.tradeOffers = [];
-    this.relicOrb = null;
-    this.aiRelicTimer = 0;
+    // Authentic PC 7-Pedestal Rotating MEGA Evolution Altar (refreshes every wave!)
+    this.megaOffers = [];
+
+    // Hidden Mystic Egg Hunt (NO radar cheat, NO minimap spoiler — player manually searches 10 lanes & Plaza!)
+    this.mysticEgg = null;
+    this.aiEggTimer = 0;
+
+    // Escalating Central Plaza Hexagram Boss & Live Raid Arena!
+    this.plazaBossTier = 0;
+    this.plazaBoss = null; // { uid, tier, title, typeId, x, y, hp, maxHp, dmg, armor, ... }
+    this.plazaRaid = {
+      active: false,
+      allies: [],
+      projectiles: [],
+      hazards: [],
+      vfx: [],
+      floatTexts: [],
+      timer: 0,
+    };
 
     this.players = [];
     for (let i = 0; i < 10; i++) {
       this.players.push(this._createPlayer(i));
     }
 
-    if (this.config.trade) this._rotateTradeZone();
-    if (this.config.hunt) this._spawnRelicOrb();
+    if (this.config.megaAltar) this._rotateMegaAltar();
+    if (this.config.hunt) this._spawnMysticEgg();
 
     for (let i = 1; i < 10; i++) {
       this._runAIPrep(this.players[i], true);
@@ -121,8 +139,8 @@ export class GameSimulation {
 
     this._broadcast(
       this.config.mode === 'fast_duel'
-        ? `🔥 极速开局！野生灵兽仅 16~24G 可【一键全抓】，把烈焰火精灵升至2阶即可觉醒全场灼烧被动！`
-        : `🔥 战局开启！低价野生园已刷新，升阶觉醒强力被动，升至 Lv.100 满级解锁【MEGA超级进化】！`
+        ? `🔥 极速开局！野生园低价可全抓，把火精灵升2阶觉醒全场烧屏！升满Lv.100并匹配中央广场7格祭坛即可🌟超级进化！`
+        : `🔥 战局开启！升2阶觉醒被动，升满Lv.100且命中本波中央广场7格刷新即可🌟超级进化！`
     );
   }
 
@@ -154,9 +172,9 @@ export class GameSimulation {
       hazards: [],
       vfx: [],
       floatTexts: [],
-      pendingRelicUnits: [],
+      pendingEggUnits: [],
       waveBountyEarned: 0,
-      waveStats: new Map(), // name -> { dmg, kills }
+      waveStats: new Map(),
     };
     this._spawnWildsForPlayer(p, this.startWilds, idx === 0);
     return p;
@@ -195,12 +213,48 @@ export class GameSimulation {
     return pickWeighted(pool);
   }
 
+  // Place wild creatures cleanly on tidy, non-overlapping anchored spots (NO random running around!)
   _spawnWildsForPlayer(p, count, seedShowcase = false) {
     const maxWilds = 36;
-    // Guarantee the classic Fire Spirit (烈焰火精灵) + Cinder Fox + MagCoil + Frost Phoenix + Tanks/Healer on Wave 1!
     const guaranteed = seedShowcase
       ? ['ash_imp_1', 'cinder_fox_1', 'mag_coil_1', 'frost_phoenix_1', 'frost_golem_1', 'ember_hound_1', 'bloom_spirit_1', 'volt_orb_1']
       : [];
+
+    // Precompute clean staggered anchor points inside the Upper Wild Pen (avoiding the 2 stone pedestals!)
+    const cols = 8;
+    const rows = 4;
+    const spanX = (ZONES.wallRight - 36) - (ZONES.wallLeft + 36);
+    const spanY = (ZONES.wildBottom - 16) - (ZONES.wildTop + 26);
+
+    const findCleanSpot = () => {
+      // 1. Try neat staggered grid slots first (so 25 wilds never overlap or look cluttered!)
+      const candidates = [];
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const sx = ZONES.wallLeft + 38 + ((c + (r % 2) * 0.35) / (cols - 0.5)) * spanX;
+          const sy = ZONES.wildTop + 26 + (r / Math.max(1, rows - 1)) * spanY;
+          if (sx > ZONES.wallRight - 32) continue;
+          const nearTotem = ZONES.totems.some(t => Math.hypot(sx - t.x, sy - t.y) < 58);
+          if (nearTotem) continue;
+          const occupied = p.wilds.some(w => Math.hypot(sx - w.x, sy - w.y) < 48);
+          if (!occupied) candidates.push({ x: sx + rand(-8, 8), y: sy + rand(-6, 6) });
+        }
+      }
+      if (candidates.length > 0) {
+        return candidates[randInt(0, candidates.length - 1)];
+      }
+      // 2. Fallback random well-spaced spot
+      let wx = rand(ZONES.wallLeft + 36, ZONES.wallRight - 36);
+      let wy = rand(ZONES.wildTop + 26, ZONES.wildBottom - 16);
+      for (let attempt = 0; attempt < 18; attempt++) {
+        const nearTotem = ZONES.totems.some(t => Math.hypot(wx - t.x, wy - t.y) < 58);
+        const nearOther = p.wilds.some(w => Math.hypot(wx - w.x, wy - w.y) < 44);
+        if (!nearTotem && !nearOther) break;
+        wx = rand(ZONES.wallLeft + 36, ZONES.wallRight - 36);
+        wy = rand(ZONES.wildTop + 26, ZONES.wildBottom - 16);
+      }
+      return { x: wx, y: wy };
+    };
 
     for (let i = 0; i < count; i++) {
       if (p.wilds.length >= maxWilds) break;
@@ -209,31 +263,19 @@ export class GameSimulation {
       const def = UNITS[typeId];
       if (!def) continue;
 
-      let wx = rand(ZONES.wallLeft + 34, ZONES.wallRight - 34);
-      let wy = rand(ZONES.wildTop + 26, ZONES.wildBottom - 16);
-      for (let attempt = 0; attempt < 12; attempt++) {
-        const nearTotem = ZONES.totems.some(t => Math.hypot(wx - t.x, wy - t.y) < 58);
-        const nearOther = p.wilds.some(w => Math.hypot(wx - w.x, wy - w.y) < 42);
-        if (!nearTotem && !nearOther) break;
-        wx = rand(ZONES.wallLeft + 34, ZONES.wallRight - 34);
-        wy = rand(ZONES.wildTop + 26, ZONES.wildBottom - 16);
-      }
-      const startAng = Math.random() * Math.PI * 2;
-      const startSpd = rand(14, 28);
+      const pos = findCleanSpot();
       p.wilds.push({
         uid: uid(),
         typeId,
-        x: wx,
-        y: wy,
-        vx: Math.cos(startAng) * startSpd,
-        vy: Math.sin(startAng) * startSpd,
-        wanderTimer: rand(0.9, 2.8),
-        idleHopTimer: rand(1.0, 3.5),
-        hopBurst: 0,
+        x: pos.x,
+        y: pos.y,
+        vx: 0,
+        vy: 0,
         tapBounce: 0,
-        walkPhase: Math.random() * 6.28,
-        isMoving: true,
-        facing: Math.cos(startAng) >= 0 ? 1 : -1,
+        hopBurst: 0,
+        walkPhase: 0,
+        isMoving: false, // Stationary in wild pen — still animates smoothly in place!
+        facing: pos.x < (ZONES.wallLeft + ZONES.wallRight) * 0.5 ? 1 : -1,
         hp: def.hp,
         maxHp: def.hp,
         animSeed: Math.random() * 10,
@@ -242,37 +284,389 @@ export class GameSimulation {
     }
   }
 
-  _rotateTradeZone() {
-    this.tradeOffers = TRADE_SLOTS.map((slotChoices, slotIdx) => {
-      const pick = slotChoices[randInt(0, slotChoices.length - 1)];
+  // ==================== 7-PEDESTAL ROTATING MEGA ALTAR (PC AUTHENTIC!) ====================
+
+  _rotateMegaAltar() {
+    // Check if human owns any Lv.100 MAX elite so it can immediately enter its element's pedestal pool
+    const humanMaxIds = new Set(
+      (this.players[0]?.owned || [])
+        .map(u => u.typeId)
+        .filter(id => UNITS[id]?.isMaxNormal)
+    );
+
+    this.megaOffers = MEGA_ALTAR_SLOTS.map((slotChoices, slotIdx) => {
+      const eligible = slotChoices.filter(c =>
+        !c.isElite || this.wave >= 3 || humanMaxIds.has(c.needId)
+      );
+      const pool = eligible.length > 0 ? eligible : slotChoices;
+      const pick = pool[randInt(0, pool.length - 1)];
       return { slotIdx, ...pick };
     });
   }
 
-  _spawnRelicOrb() {
+  // Check if a specific Lv.100 MAX unit matches one of THIS wave's 7 rotating MEGA pedestals!
+  getMegaOfferForUnit(unitOrTypeId) {
+    if (!this.config.megaAltar) return null;
+    const typeId = typeof unitOrTypeId === 'string' ? unitOrTypeId : unitOrTypeId?.typeId;
+    if (!typeId) return null;
+    return this.megaOffers.find(o => o.needId === typeId) || null;
+  }
+
+  findMaxedMatchForAltar(p, needId) {
+    return p.owned.find(u => u.typeId === needId) || null;
+  }
+
+  // ==================== ESCALATING CENTRAL PLAZA HEXAGRAM BOSS ====================
+
+  _spawnPlazaBoss(tier) {
+    const idx = Math.min(PLAZA_BOSS_ROSTER.length - 1, Math.max(0, tier - 1));
+    const tpl = PLAZA_BOSS_ROSTER[idx];
+    const def = UNITS[tpl.typeId] || UNITS.inferno_wyrm_2;
+    // Escalates endlessly stronger every single spawn!
+    const extraScale = Math.pow(1.42, Math.max(0, tier - PLAZA_BOSS_ROSTER.length));
+    const maxHp = Math.round(def.hp * tpl.hpMult * extraScale);
+    const dmg = Math.round(def.dmg * tpl.dmgMult * Math.pow(1.26, Math.max(0, tier - PLAZA_BOSS_ROSTER.length)));
+    const goldReward = Math.round(tpl.goldReward * Math.pow(1.22, Math.max(0, tier - PLAZA_BOSS_ROSTER.length)));
+    const berryReward = Math.round(tpl.berryReward * Math.pow(1.2, Math.max(0, tier - PLAZA_BOSS_ROSTER.length)));
+
+    this.plazaBossTier = tier;
+    this.plazaBoss = {
+      uid: uid(),
+      tier,
+      title: tier > PLAZA_BOSS_ROSTER.length ? `第${tier}阶·${tpl.title}` : tpl.title,
+      typeId: tpl.typeId,
+      x: PLAZA_HEX_CENTER.x,
+      y: PLAZA_HEX_CENTER.y,
+      homeX: PLAZA_HEX_CENTER.x,
+      homeY: PLAZA_HEX_CENTER.y,
+      hp: maxHp,
+      maxHp,
+      shieldHp: Math.round(maxHp * 0.15),
+      dmg,
+      armor: def.armor + tier * 2,
+      armorShred: 0,
+      range: Math.max(58, this._calcAttackRange(def) * 0.85),
+      speed: 62,
+      atkTimer: 0.6,
+      energy: 35,
+      maxEnergy: 100,
+      school: resolveVisualSchool(def),
+      skillId: def.skillId,
+      passiveId: def.passiveId,
+      passiveTier: Math.min(3, 1 + Math.floor(tier / 2)),
+      passiveTimer: 1.5,
+      passiveFlash: 0,
+      frenzyTimer: 0,
+      poisonStacks: 0,
+      poisonTick: 0.7,
+      freezeTimer: 0,
+      freezeImmunity: 0,
+      stunTimer: 0,
+      slowTimer: 0,
+      burnTimer: 0,
+      shockTimer: 0,
+      hitFlash: 0,
+      attackSwing: 0,
+      lungeX: 0,
+      lungeY: 0,
+      knockX: 0,
+      knockY: 0,
+      walkPhase: 0,
+      isMoving: false,
+      facing: -1,
+      castAnim: 0,
+      revived: true, // Boss doesn't double-revive unexpectedly
+      animSeed: tier * 2.1,
+      traits: def.traits || [],
+      goldReward,
+      berryReward,
+      alive: true,
+      isPlazaBoss: true,
+      side: 'enemy',
+      ownerIdx: -1,
+    };
+
+    this.plazaRaid.active = false;
+    this.plazaRaid.allies = [];
+    this.plazaRaid.projectiles = [];
+    this.plazaRaid.hazards = [];
+    pushVfx(this.plazaRaid, { kind: 'pillar', x: PLAZA_HEX_CENTER.x, y: PLAZA_HEX_CENTER.y, color: '#ff4d6d', width: 64, life: 0.85, maxLife: 0.85 });
+    pushVfx(this.plazaRaid, { kind: 'ring', x: PLAZA_HEX_CENTER.x, y: PLAZA_HEX_CENTER.y, r: 155, color: '#ff4d6d', life: 0.7, maxLife: 0.7, lineWidth: 4 });
+    this._broadcast(`☠ 中央法阵暴动！第${tier}阶遗迹霸主【${this.plazaBoss.title}】(HP ${maxHp.toLocaleString()}) 现身中央广场！前往讨伐赢 ${goldReward}G！`);
+    if (this.cb.onHudDirty) this.cb.onHudDirty();
+  }
+
+  startPlazaBossRaid() {
+    if (!this.plazaBoss || !this.plazaBoss.alive) {
+      sfx.catchFail();
+      return { ok: false, reason: '当前中央法阵暂无存活霸主' };
+    }
+    if (this.plazaRaid.active) {
+      return { ok: false, reason: '军团正在中央法阵激战中！' };
+    }
+    const h = this.human;
+    if (h.owned.length === 0) {
+      sfx.catchFail();
+      this._broadcast('请先契约灵兽组建军团，再派军团讨伐中央霸主！');
+      return { ok: false, reason: '暂无出战灵兽' };
+    }
+
+    // Spawn clones of human's army in a heroic semicircle around the Central Hexagram Circle!
+    const raid = this.plazaRaid;
+    raid.active = true;
+    raid.timer = 45;
+    raid.allies = [];
+    raid.projectiles = [];
+    raid.hazards = [];
+
+    const count = h.owned.length;
+    h.owned.forEach((src, i) => {
+      const def = UNITS[src.typeId];
+      const ang = -Math.PI * 0.75 + (i / Math.max(1, count - 1)) * Math.PI * 1.5;
+      const ringR = def.row === 'front' ? 118 : (def.row === 'mid' ? 158 : 196);
+      const ax = Math.max(110, Math.min(760, PLAZA_HEX_CENTER.x + Math.cos(ang) * ringR));
+      const ay = Math.max(120, Math.min(620, PLAZA_HEX_CENTER.y + Math.sin(ang) * ringR * 0.76));
+      const actor = this._makeBattleActor(h, { typeId: src.typeId, x: ax, y: ay }, 'ally');
+      raid.allies.push(actor);
+      pushVfx(raid, { kind: 'ring', x: ax, y: ay, r: 26, color: '#72efdd', life: 0.35, maxLife: 0.35, lineWidth: 2 });
+    });
+
+    sfx.waveHorn();
+    this._broadcast(`⚔ 你的 ${count} 只军团投影已杀入中央法阵，正在围剿【${this.plazaBoss.title}】！`);
+    if (this.cb.onHudDirty) this.cb.onHudDirty();
+    return { ok: true };
+  }
+
+  _updatePlazaRaid(dt) {
+    const raid = this.plazaRaid;
+    stepVfxList(raid.vfx, dt);
+    for (let i = raid.floatTexts.length - 1; i >= 0; i--) {
+      const ft = raid.floatTexts[i];
+      ft.y -= 24 * dt;
+      ft.life -= dt;
+      if (ft.life <= 0) raid.floatTexts.splice(i, 1);
+    }
+
+    if (!raid.active || !this.plazaBoss || !this.plazaBoss.alive) return;
+
+    raid.timer -= dt;
+    const boss = this.plazaBoss;
+    const pseudoLane = {
+      isHuman: true,
+      clones: raid.allies,
+      enemies: [boss],
+      projectiles: raid.projectiles,
+      hazards: raid.hazards,
+      vfx: raid.vfx,
+      floatTexts: raid.floatTexts,
+      gold: this.human.gold,
+      waveBountyEarned: 99999,
+      waveStats: this.human.waveStats,
+    };
+
+    // Update hazards
+    for (let i = raid.hazards.length - 1; i >= 0; i--) {
+      const hz = raid.hazards[i];
+      hz.life -= dt;
+      hz.tick -= dt;
+      if (hz.tick <= 0) {
+        hz.tick = 0.48;
+        const victims = hz.side === 'ally' ? [boss] : raid.allies;
+        for (const v of victims) {
+          if (v.hp <= 0) continue;
+          if (Math.hypot(v.x - hz.x, v.y - hz.y) <= hz.r + (v.isPlazaBoss ? 22 : 0)) {
+            v.hp -= hz.dps;
+            v.hitFlash = 0.06;
+            if (hz.kind === 'lava') v.burnTimer = Math.max(v.burnTimer, 1.5);
+            if (hz.kind === 'venom') v.armorShred = Math.min(8, (v.armorShred || 0) + 1);
+          }
+        }
+      }
+      if (hz.life <= 0) raid.hazards.splice(i, 1);
+    }
+
+    // Update projectiles
+    for (let i = raid.projectiles.length - 1; i >= 0; i--) {
+      const pr = raid.projectiles[i];
+      pr.x += pr.vx * dt;
+      pr.y += pr.vy * dt;
+      pr.life -= dt;
+      const target = pr.target;
+      const hitDist = target?.isPlazaBoss ? 34 : 22;
+      const hit = target && target.hp > 0 && Math.hypot(pr.x - target.x, pr.y - target.y) <= hitDist;
+      if (hit || pr.life <= 0) {
+        if (target && target.hp > 0) {
+          this._applyHit(pseudoLane, pr.attacker, target, pr.aoe, pr.isUlt, pr.powerMult || 1.0);
+        }
+        raid.projectiles.splice(i, 1);
+      }
+    }
+
+    // Step allies & Boss within Central Plaza bounds!
+    this._stepArmy(pseudoLane, raid.allies, [boss], dt, 'ally', true);
+    this._stepArmy(pseudoLane, [boss], raid.allies, dt, 'enemy', true);
+
+    // Keep Boss near the hexagram circle!
+    const distFromHex = Math.hypot(boss.x - boss.homeX, boss.y - boss.homeY);
+    if (distFromHex > 155) {
+      boss.x = boss.homeX + ((boss.x - boss.homeX) / distFromHex) * 155;
+      boss.y = boss.homeY + ((boss.y - boss.homeY) / distFromHex) * 155;
+    }
+
+    // Remove dead raid allies
+    for (let i = raid.allies.length - 1; i >= 0; i--) {
+      const a = raid.allies[i];
+      if (a.hp <= 0) {
+        if (a.traits.includes('revive') && !a.revived) {
+          a.revived = true;
+          a.hp = Math.round(a.maxHp * 0.65);
+          continue;
+        }
+        if (a.traits.includes('explode') && boss.hp > 0 && Math.hypot(boss.x - a.x, boss.y - a.y) <= 135) {
+          const bDmg = Math.round(a.maxHp * 0.45 + a.dmg * 4);
+          boss.hp -= bDmg;
+          pushVfx(raid, { kind: 'fire_burst', x: a.x, y: a.y, r: 95, life: 0.45, maxLife: 0.45 });
+        }
+        raid.allies.splice(i, 1);
+      }
+    }
+
+    // Check Raid Victory (Boss Slain!)
+    if (boss.hp <= 0) {
+      boss.alive = false;
+      boss.hp = 0;
+      raid.active = false;
+      raid.allies = [];
+      raid.projectiles = [];
+      raid.hazards = [];
+      this.bossesSlain++;
+
+      const h = this.human;
+      h.gold += boss.goldReward;
+      h.berry += boss.berryReward;
+      sfx.megaEvolve();
+      spawnMegaBurst(raid, boss.x, boss.y);
+      if (this.cb.onShake) this.cb.onShake(11);
+
+      let bonusStr = '';
+      if (boss.tier % 2 === 0) {
+        const rewardId = RELIC_EXCLUSIVES[(boss.tier / 2 - 1) % RELIC_EXCLUSIVES.length];
+        if (rewardId && UNITS[rewardId]) {
+          if (this.phase === 'battle') h.pendingEggUnits.push(rewardId);
+          else this._addOwnedUnit(h, rewardId, UNITS[rewardId].catchCost);
+          bonusStr = ` + 限定灵兽【${UNITS[rewardId].name}】`;
+        }
+      }
+      this._addFloat(raid, boss.x, boss.y - 34, `🏆 讨伐成功 +${boss.goldReward}G +${boss.berryReward}灵果!`, '#ffe066', true);
+      this._broadcast(`🏆 斩杀【${boss.title}】！赢得 +${boss.goldReward}G +${boss.berryReward}灵果${bonusStr}！下波将苏醒更强霸主！`);
+      if (this.cb.onHudDirty) this.cb.onHudDirty();
+      return;
+    }
+
+    // Check Raid Failure / Timeout
+    if (raid.allies.length === 0 || raid.timer <= 0) {
+      raid.active = false;
+      raid.allies = [];
+      raid.projectiles = [];
+      raid.hazards = [];
+      boss.x = boss.homeX;
+      boss.y = boss.homeY;
+      sfx.catchFail();
+      this._broadcast(`⚠ 讨伐【${boss.title}】未能击杀（残血 ${Math.round((boss.hp / boss.maxHp) * 100)}%），强化军团或超级进化后再战！`);
+      if (this.cb.onHudDirty) this.cb.onHudDirty();
+    }
+  }
+
+  // ==================== MANUAL HIDDEN MYSTIC EGG HUNT (ZERO SPOILERS!) ====================
+
+  _spawnMysticEgg() {
     const alive = this.players.filter(p => !p.dead);
-    const inPlaza = Math.random() < 0.45 || alive.length === 0;
+    const inPlaza = Math.random() < 0.35 || alive.length === 0;
     if (inPlaza) {
-      this.relicOrb = {
+      // Tucked naturally along Plaza ruins, pillars, or shadows (avoiding the center boss & 7 pedestals!)
+      const spots = [
+        { x: 185, y: 185 }, { x: 175, y: 540 }, { x: 255, y: 605 },
+        { x: 645, y: 155 }, { x: 685, y: 565 }, { x: 540, y: 145 },
+        { x: 225, y: 365 }, { x: 755, y: 605 },
+      ];
+      const sp = spots[randInt(0, spots.length - 1)];
+      this.mysticEgg = {
         active: true,
         zone: 'plaza',
-        x: rand(220, 740),
-        y: rand(165, 585),
-        revealed: false,
+        x: sp.x + rand(-24, 24),
+        y: sp.y + rand(-20, 20),
       };
     } else {
       const targetP = alive[randInt(0, alive.length - 1)];
-      const inWild = Math.random() < 0.5;
-      this.relicOrb = {
+      // Hide anywhere in that lane: wild pen corners, stone walls, berry forest edge, or lower arena corners!
+      const spotKind = randInt(0, 2);
+      let ex, ey;
+      if (spotKind === 0) {
+        ex = rand(ZONES.wallLeft + 34, ZONES.wallRight - 34);
+        ey = rand(ZONES.wildTop + 24, ZONES.wildBottom - 18);
+      } else if (spotKind === 1) {
+        ex = rand(ZONES.battleLeft + 30, ZONES.battleRight - 30);
+        ey = rand(ZONES.battleTop + 24, ZONES.battleBottom - 20);
+      } else {
+        // Hidden in the right berry forest strip!
+        ex = rand(ZONES.forestLeft + 20, ZONES.forestRight - 20);
+        ey = rand(180, 560);
+      }
+      this.mysticEgg = {
         active: true,
         zone: `lane_${targetP.idx}`,
-        x: rand(ZONES.wallLeft + 55, ZONES.wallRight - 55),
-        y: inWild ? rand(ZONES.wildTop + 35, ZONES.wildBottom - 25) : rand(ZONES.battleTop + 40, ZONES.battleBottom - 40),
-        revealed: false,
+        x: ex,
+        y: ey,
       };
     }
-    this.aiRelicTimer = rand(22, 38);
+    // Fair generous window (42–65s) so manual searching across 10 lanes & Plaza feels thrilling and winnable!
+    this.aiEggTimer = rand(42, 65);
     if (this.cb.onHudDirty) this.cb.onHudDirty();
+  }
+
+  claimMysticEggByHuman() {
+    if (!this.mysticEgg || !this.mysticEgg.active) return false;
+    const eggZone = this.mysticEgg.zone;
+    const eggX = this.mysticEgg.x;
+    const eggY = this.mysticEgg.y;
+    this.mysticEgg.active = false;
+    this.eggsFound++;
+    sfx.relicOrb();
+
+    const p = this.human;
+    const r = randInt(1, 100);
+    let rewardUnitId = null;
+    if (r <= 8) rewardUnitId = RELIC_EXCLUSIVES[2];       // 星界魔神!
+    else if (r <= 18) rewardUnitId = RELIC_EXCLUSIVES[0]; // 蚀骨魔花
+    else if (r <= 28) rewardUnitId = RELIC_EXCLUSIVES[1]; // 裂核晶偶
+    else if (r <= 68) {
+      const el = ELEMENT_CYCLE[randInt(0, 6)];
+      rewardUnitId = pickWeighted(WILD_POOLS[el]);
+    }
+
+    const fxTarget = eggZone === 'plaza'
+      ? this.plazaRaid
+      : (this.players[parseInt(eggZone.replace('lane_', ''), 10)] || p);
+    pushVfx(fxTarget, { kind: 'ring', x: eggX, y: eggY, r: 62, color: '#ffe066', life: 0.55, maxLife: 0.55, lineWidth: 3.5 });
+
+    if (rewardUnitId && UNITS[rewardUnitId]) {
+      const def = UNITS[rewardUnitId];
+      if (this.phase === 'battle') {
+        p.pendingEggUnits.push(rewardUnitId);
+        this._broadcast(`🥚 眼力惊人！你亲手找到了神秘灵蛋，孵出【${def.name}】（本波结束后入列）！`);
+      } else {
+        const u = this._addOwnedUnit(p, rewardUnitId, def.catchCost);
+        this._addFloat(p, u.x, u.y - 22, `🥚 孵出 ${def.name}!`, '#ffe066', true);
+        this._broadcast(`🥚 眼力惊人！你亲手找到了神秘灵蛋，直接孵出【${def.name}】！`);
+      }
+    } else {
+      const goldGain = Math.max(150, randInt(1, 20 * this.wave) + 260);
+      p.gold += goldGain;
+      this._addFloat(fxTarget, eggX, eggY - 18, `🥚 +${goldGain}G!`, '#ffe066', true);
+      this._broadcast(`🥚 眼力惊人！你亲手找到了神秘灵蛋，获得 ${goldGain} 额外金币！`);
+    }
+    if (this.cb.onHudDirty) this.cb.onHudDirty();
+    return true;
   }
 
   // ==================== HUMAN PLAYER ACTIONS ====================
@@ -289,7 +683,6 @@ export class GameSimulation {
     if (this.cb.onHudDirty) this.cb.onHudDirty();
   }
 
-  // Compute how many wilds can be swept in one tap with current gold
   getCatchAllSummary() {
     const p = this.human;
     let budget = p.gold;
@@ -297,7 +690,6 @@ export class GameSimulation {
     let count = 0;
     let totalCost = 0;
 
-    // Sort normal/cheap wilds first, then semi-mythics, then at most 1 mythic sovereign
     const ordered = [...p.wilds].sort((a, b) => {
       const da = UNITS[a.typeId], db = UNITS[b.typeId];
       const rankA = da.legendary ? 2 : (da.semiLegendary ? 1 : 0);
@@ -347,7 +739,7 @@ export class GameSimulation {
       const roll = randInt(1, 100);
       p.wilds.splice(idx, 1);
 
-      if (caught + escaped < 16) {
+      if (caught + escaped < 14) {
         pushVfx(p, {
           kind: 'orb_throw',
           x: (ZONES.wallLeft + ZONES.wallRight) * 0.5,
@@ -369,9 +761,8 @@ export class GameSimulation {
         const unit = this._addOwnedUnit(p, w.typeId, def.catchCost);
         this.totalCaught++;
         caught++;
-        if (caught <= 12 || def.legendary) {
+        if (caught <= 10 || def.legendary) {
           pushVfx(p, { kind: 'ring', x: unit.x, y: unit.y, r: def.legendary ? 54 : 34, color: def.legendary ? '#e0aaff' : '#52d68a', life: 0.42, maxLife: 0.42, lineWidth: 2.6 });
-          pushVfx(p, { kind: 'pillar', x: unit.x, y: unit.y, color: def.legendary ? '#e0aaff' : '#52d68a', life: 0.45, maxLife: 0.45, width: 24 });
         }
       } else {
         escaped++;
@@ -384,7 +775,7 @@ export class GameSimulation {
       if (this.phase === 'prep') this._tidyFormationQuiet(p);
       if (caughtLegendName && this.cb.onShake) this.cb.onShake(7);
       this._broadcast(
-        `⚡ 一键全抓！成功契约 ${caught} 只灵兽（花费 ${spent}G）${escaped > 0 ? ` · ${escaped}只稀有逃脱` : ''}${caughtLegendName ? ` · ★含神兽【${caughtLegendName}】` : ''}！`
+        `⚡ 一键全抓！契约 ${caught} 只灵兽（花费 ${spent}G）${escaped > 0 ? ` · ${escaped}只稀有逃脱` : ''}${caughtLegendName ? ` · ★含神兽【${caughtLegendName}】` : ''}！`
       );
     } else {
       sfx.catchFail();
@@ -489,7 +880,7 @@ export class GameSimulation {
       invested: investedGold ?? def.cost,
       animSeed: Math.random() * 10,
       walkPhase: Math.random() * 6.28,
-      idleHopTimer: rand(1.5, 4.5),
+      idleHopTimer: rand(1.8, 4.8),
       hopBurst: 0,
       justEvolvedTimer: 0.45,
       facing: Math.random() < 0.5 ? 1 : -1,
@@ -499,7 +890,6 @@ export class GameSimulation {
     return u;
   }
 
-  // Normal evolution step (strictly up to Lv.100 MAX — Mega Evolution uses megaEvolveOwned!)
   evolveOwned(unitUid, nextTypeId, silent = false) {
     const p = this.human;
     const u = p.owned.find(o => o.uid === unitUid);
@@ -525,9 +915,9 @@ export class GameSimulation {
     u.justEvolvedTimer = 0.85;
 
     if (!silent) sfx.evolve();
-    pushVfx(p, { kind: 'pillar', x: u.x, y: u.y, color: nextDef.isMaxNormal ? '#ff9f43' : '#ffd98a', life: 0.58, maxLife: 0.58 });
-    pushVfx(p, { kind: 'ring', x: u.x, y: u.y, r: 58, color: nextDef.isMaxNormal ? '#ff9f43' : '#ffd98a', life: 0.52, maxLife: 0.52, lineWidth: 3 });
-    this._spawnSparks(p, u.x, u.y - 10, '#ffe082', 10);
+    pushVfx(p, { kind: 'pillar', x: u.x, y: u.y, color: nextDef.isMaxNormal ? '#ff9f43' : '#ffd98a', life: 0.55, maxLife: 0.55 });
+    pushVfx(p, { kind: 'ring', x: u.x, y: u.y, r: 54, color: nextDef.isMaxNormal ? '#ff9f43' : '#ffd98a', life: 0.48, maxLife: 0.48, lineWidth: 3 });
+    this._spawnSparks(p, u.x, u.y - 10, '#ffe082', 8);
 
     if (awakenedPassive) {
       this._addFloat(p, u.x, u.y - 28, `${nextDef.passiveIcon} 觉醒被动：${nextDef.passiveName}!`, '#ff9f43', true);
@@ -535,10 +925,17 @@ export class GameSimulation {
         this._broadcast(`${nextDef.passiveIcon} 【${nextDef.name} Lv.${nextDef.lvl}】被动觉醒【${nextDef.passiveName}】— ${nextDef.passiveShort}！`);
       }
     } else if (nextDef.isMaxNormal) {
-      const megaDef = nextDef.megaId ? UNITS[nextDef.megaId] : null;
-      this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级！解锁超级进化!`, '#ffe082', true);
-      if (!silent && megaDef) {
-        this._broadcast(`★ 【${nextDef.name}】已升满至 Lv.100！解锁【MEGA超级进化】→ ${megaDef.name}（${megaDef.cost}G）！`);
+      const activeOffer = this.getMegaOfferForUnit(nextDef.id);
+      if (activeOffer) {
+        this._addFloat(p, u.x, u.y - 28, `🌟 满级且本波已刷新超进!`, '#ffe066', true);
+        if (!silent) {
+          this._broadcast(`🌟 幸运命中！本波超进祭坛正刷新【${activeOffer.megaName}】，快点击立即超级进化！`);
+        }
+      } else {
+        this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级！等祭坛刷新超进`, '#ffe082', true);
+        if (!silent) {
+          this._broadcast(`★ 【${nextDef.name}】已升至 Lv.100 满级！每波中央广场 7 格祭坛刷新到它时即可免费🌟超级进化！`);
+        }
       }
     } else {
       this._addFloat(p, u.x, u.y - 24, `✦ 晋升 ${nextDef.name} Lv.${nextDef.lvl}!`, '#ffe082', true);
@@ -548,8 +945,9 @@ export class GameSimulation {
     return true;
   }
 
-  // STRICTLY MAX-GATED MEGA EVOLUTION!
-  // You MUST max the corresponding creature to Lv.100 (isMaxNormal === true) before Mega Evolving!
+  // STRICT PC-AUTHENTIC DOUBLE-GATED MEGA EVOLUTION!
+  // Gate 1: Unit MUST be leveled to Lv.100 MAX (isMaxNormal === true)
+  // Gate 2: Unit MUST match one of THIS WAVE'S 7 rotating Central Plaza MEGA Pedestals!
   megaEvolveOwned(unitUid) {
     const p = this.human;
     const u = p.owned.find(o => o.uid === unitUid);
@@ -565,25 +963,33 @@ export class GameSimulation {
     }
     if (!curDef.isMaxNormal || !curDef.megaId) {
       const maxDef = UNITS[curDef.familyMaxId];
-      const megaPreview = curDef.familyMegaId ? UNITS[curDef.familyMegaId] : null;
       sfx.catchFail();
       this._addFloat(p, u.x, u.y - 22, '🔒 需先升满 Lv.100!', '#ff8585', true);
-      const msg = `🔒 超级进化锁定：必须先将【${curDef.name}】升满至【${maxDef ? maxDef.name : '满级'} Lv.100】，才能超级进化为【${megaPreview ? megaPreview.name : 'MEGA形态'}】！`;
+      const msg = `🔒 需先将【${curDef.name}】升满至【${maxDef ? maxDef.name : '满级'} Lv.100】，且中央广场本波刷新到对应超进位才可超级进化！`;
       this._broadcast(msg);
       return { ok: false, reason: msg };
     }
 
-    const megaDef = UNITS[curDef.megaId];
-    if (!megaDef) return { ok: false, reason: '无超级进化形态' };
-    if (p.gold < megaDef.cost) {
+    if (!this.config.megaAltar) {
       sfx.catchFail();
-      this._addFloat(p, u.x, u.y - 20, `超进需 ${megaDef.cost}G!`, '#ffd166', true);
-      return { ok: false, reason: `金币不足（需要 ${megaDef.cost}G）` };
+      return { ok: false, reason: '本局未开启超进祭坛' };
     }
 
-    p.gold -= megaDef.cost;
-    u.invested += megaDef.cost;
+    const offer = this.getMegaOfferForUnit(curDef.id);
+    if (!offer) {
+      sfx.catchFail();
+      this._addFloat(p, u.x, u.y - 22, '⏳ 本波祭坛未刷新!', '#c084fc', true);
+      const msg = `⏳ 本波中央广场 7 格超进祭坛未刷新【${curDef.name}】的超进位！每波都会重新刷新，请下波再查看！`;
+      this._broadcast(msg);
+      return { ok: false, reason: msg };
+    }
+
+    const megaDef = UNITS[offer.megaId];
+    if (!megaDef) return { ok: false, reason: '无超级进化形态' };
+
+    // FREE MEGA awakening upon matching both Lv.100 MAX + Current-Wave 7-Pedestal Rotation (just like WC3!)
     u.typeId = megaDef.id;
+    u.invested = Math.max(u.invested, megaDef.cost);
     u.maxHp = this._calcMaxHp(p, megaDef);
     u.hp = u.maxHp;
     u.justEvolvedTimer = 1.35;
@@ -591,11 +997,29 @@ export class GameSimulation {
 
     sfx.megaEvolve();
     spawnMegaBurst(p, u.x, u.y);
-    if (this.cb.onShake) this.cb.onShake(11);
+    if (this.cb.onShake) this.cb.onShake(10);
     this._addFloat(p, u.x, u.y - 34, `🌟 超级进化 ${megaDef.name}!`, '#ffea75', true);
-    this._broadcast(`🌟 超级进化降临！【${curDef.name}】突破极限超进为【${megaDef.name} Lv.120】· ${megaDef.passiveIcon}超·${megaDef.passiveName}！！`);
+    this._broadcast(`🌟 祭坛共鸣！满级【${curDef.name}】命中本波超进位，成功超级进化为【${megaDef.name} Lv.120】！！`);
     if (this.cb.onHudDirty) this.cb.onHudDirty();
     return { ok: true, unit: u, megaDef };
+  }
+
+  executeMegaAltarSlot(slotIdx) {
+    if (!this.config.megaAltar) return { ok: false, reason: '本局未开启超进祭坛' };
+    const offer = this.megaOffers[slotIdx];
+    if (!offer) return { ok: false, reason: '无效祭坛位' };
+    if (this.phase === 'battle') {
+      sfx.catchFail();
+      this._broadcast('请等待本波交战结束后在备战期进行超级进化！');
+      return { ok: false, reason: '交战中无法超进' };
+    }
+    const match = this.findMaxedMatchForAltar(this.human, offer.needId);
+    if (!match) {
+      sfx.catchFail();
+      this._broadcast(`🔒 需持有满级【${offer.needName} Lv.100】才能在本祭坛超级进化为【${offer.megaName}】！`);
+      return { ok: false, reason: `未持有满级 ${offer.needName}` };
+    }
+    return this.megaEvolveOwned(match.uid);
   }
 
   evolveOwnedMax(unitUid, respectReserve = false) {
@@ -615,9 +1039,13 @@ export class GameSimulation {
     if (steps > 0) {
       sfx.evolve();
       const finalDef = UNITS[u.typeId];
-      if (finalDef?.isMaxNormal && finalDef.megaId) {
-        const md = UNITS[finalDef.megaId];
-        this._broadcast(`★ 【${finalDef.name}】已直冲 Lv.100 满级！现在可点击【🌟 超级进化 (${md.cost}G)】觉醒 MEGA 形态！`);
+      if (finalDef?.isMaxNormal) {
+        const offer = this.getMegaOfferForUnit(finalDef.id);
+        this._broadcast(
+          offer
+            ? `🌟 【${finalDef.name}】直冲满级且命中本波超进祭坛！快点击立即超级进化为【${offer.megaName}】！`
+            : `★ 【${finalDef.name}】已直冲 Lv.100 满级！等中央广场 7 格祭坛刷新到它即可免费🌟超级进化！`
+        );
       }
       if (this.cb.onHudDirty) this.cb.onHudDirty();
     } else {
@@ -662,7 +1090,9 @@ export class GameSimulation {
           const nid = d?.next?.[0];
           const nd = nid ? UNITS[nid] : null;
           if (!nd || nd.isMega || p.gold - nd.cost < floor) return null;
-          const carryScore = (d.legendary ? 10000 : 0) + (d.passiveId === 'global_burn' ? 800 : 0) + d.lvl * 50 + d.dps;
+          // Prioritize units whose family is on THIS wave's 7-pedestal MEGA Altar!
+          const onAltar = this.megaOffers.some(o => o.needId === d.familyMaxId) ? 2500 : 0;
+          const carryScore = onAltar + (d.legendary ? 10000 : 0) + (d.passiveId === 'global_burn' ? 800 : 0) + d.lvl * 50 + d.dps;
           return { u, nid, cost: nd.cost, carryScore };
         })
         .filter(Boolean);
@@ -679,17 +1109,14 @@ export class GameSimulation {
     if (upgraded > 0) {
       sfx.evolve();
       const label = strategy === 'carry' ? '优先主C' : '均升最弱';
-      const megaReadyCount = p.owned.filter(u => {
-        const d = UNITS[u.typeId];
-        return d?.isMaxNormal && d.megaId && p.gold >= UNITS[d.megaId].cost;
-      }).length;
+      const megaReadyCount = p.owned.filter(u => Boolean(this.getMegaOfferForUnit(u.typeId))).length;
       this._broadcast(
-        `✦ 【${label}】连升 ${upgraded} 次！${megaReadyCount > 0 ? ` 🌟 已有 ${megaReadyCount} 只满级灵兽可超级进化！` : ''}`
+        `✦ 【${label}】连升 ${upgraded} 次！${megaReadyCount > 0 ? ` 🌟 有 ${megaReadyCount} 只满级灵兽命中本波祭坛可立即超进！` : ''}`
       );
       if (this.cb.onHudDirty) this.cb.onHudDirty();
     } else {
       sfx.catchFail();
-      this._broadcast(floor > 0 ? `扣除 ${floor}G 留息后暂无可升级灵兽` : '当前金币不足以进阶（已满级请点击🌟超级进化）');
+      this._broadcast(floor > 0 ? `扣除 ${floor}G 留息后暂无可升级灵兽` : '当前金币不足以进阶（已满级请去🌟超进祭坛查看刷新）');
     }
     return upgraded;
   }
@@ -842,72 +1269,6 @@ export class GameSimulation {
     return true;
   }
 
-  findTradeMatch(p, giveEn) {
-    return p.owned.find(u => UNITS[u.typeId]?.en.toLowerCase() === giveEn.toLowerCase()) || null;
-  }
-
-  executeTrade(slotIdx) {
-    if (!this.config.trade) return false;
-    const offer = this.tradeOffers[slotIdx];
-    if (!offer) return false;
-    const p = this.human;
-    const match = this.findTradeMatch(p, offer.give);
-    if (!match) {
-      sfx.catchFail();
-      return false;
-    }
-    const targetDef = UNITS[offer.getId];
-    if (!targetDef || targetDef.isMega) return false;
-    match.typeId = offer.getId;
-    match.invested = Math.max(match.invested, targetDef.cost);
-    match.maxHp = this._calcMaxHp(p, targetDef);
-    match.hp = match.maxHp;
-    match.justEvolvedTimer = 0.85;
-    this.totalTrades++;
-    sfx.evolve();
-    pushVfx(p, { kind: 'ring', x: match.x, y: match.y, r: 58, color: '#e0aaff', life: 0.6, maxLife: 0.6 });
-    this._addFloat(p, match.x, match.y - 22, `融合获得 ${targetDef.name}!`, '#ffe082', true);
-    this._broadcast(`⇄ 融合成功！你用【${offer.giveZh}】换得了【${targetDef.name} Lv.${targetDef.lvl}】！`);
-    if (this.cb.onHudDirty) this.cb.onHudDirty();
-    return true;
-  }
-
-  claimRelicOrbByHuman() {
-    if (!this.relicOrb || !this.relicOrb.active) return false;
-    this.relicOrb.active = false;
-    this.relicsFound++;
-    sfx.relicOrb();
-
-    const p = this.human;
-    const r = randInt(1, 100);
-    let rewardUnitId = null;
-    if (r <= 8) rewardUnitId = RELIC_EXCLUSIVES[2];       // 星界魔神!
-    else if (r <= 18) rewardUnitId = RELIC_EXCLUSIVES[0]; // 蚀骨魔花
-    else if (r <= 28) rewardUnitId = RELIC_EXCLUSIVES[1]; // 裂核晶偶
-    else if (r <= 68) {
-      const el = ELEMENT_CYCLE[randInt(0, 6)];
-      rewardUnitId = pickWeighted(WILD_POOLS[el]);
-    }
-
-    if (rewardUnitId && UNITS[rewardUnitId]) {
-      const def = UNITS[rewardUnitId];
-      if (this.phase === 'battle') {
-        p.pendingRelicUnits.push(rewardUnitId);
-        this._broadcast(`🔮 夺得秘境魂匣！开出【${def.name}】（本波结束后入列）！`);
-      } else {
-        const u = this._addOwnedUnit(p, rewardUnitId, def.catchCost);
-        this._addFloat(p, u.x, u.y - 20, `魂匣开出 ${def.name}!`, '#ffd98a', true);
-        this._broadcast(`🔮 夺得秘境魂匣！直接获得【${def.name}】· ${def.skillName}！`);
-      }
-    } else {
-      const goldGain = Math.max(120, randInt(1, 18 * this.wave) + 220);
-      p.gold += goldGain;
-      this._broadcast(`🔮 夺得秘境魂匣！获得 ${goldGain} 额外金币！`);
-    }
-    if (this.cb.onHudDirty) this.cb.onHudDirty();
-    return true;
-  }
-
   skipPrep() {
     if (this.phase === 'prep') {
       if (this.timer > 3 && this.human.owned.length > 0) {
@@ -963,76 +1324,16 @@ export class GameSimulation {
         }
       }
 
-      // Lively, expressive wild creature roaming (walking, hopping, turning, looking around!)
+      // Stationary wilds in Upper Pen (zero wandering / zero clutter — only playful tap bounce!)
       for (const w of p.wilds) {
         if (w.tapBounce > 0) w.tapBounce = Math.max(0, w.tapBounce - dt);
         if (w.hopBurst > 0) w.hopBurst = Math.max(0, w.hopBurst - dt);
-        w.wanderTimer -= dt;
-        if (w.wanderTimer <= 0) {
-          w.wanderTimer = rand(1.1, 3.0);
-          if (Math.random() < 0.3) {
-            w.vx = 0;
-            w.vy = 0;
-            // Occasional idle look-around turn
-            if (Math.random() < 0.5) w.facing = (w.facing || 1) * -1;
-          } else {
-            const ang = Math.random() * Math.PI * 2;
-            const spd = rand(18, 36);
-            w.vx = Math.cos(ang) * spd;
-            w.vy = Math.sin(ang) * spd;
-          }
-        }
-        // Occasional playful idle hop even while resting!
-        w.idleHopTimer = (w.idleHopTimer ?? 2) - dt;
-        if (w.idleHopTimer <= 0) {
-          w.idleHopTimer = rand(2.0, 5.0);
-          w.hopBurst = 0.38;
-        }
-
-        let svx = w.vx, svy = w.vy;
-        for (const o of p.wilds) {
-          if (o === w) continue;
-          const dx = w.x - o.x, dy = w.y - o.y;
-          const d = Math.hypot(dx, dy);
-          if (d > 0.1 && d < 44) {
-            svx += (dx / d) * 34;
-            svy += (dy / d) * 34;
-          }
-        }
-        for (const t of ZONES.totems) {
-          const dx = w.x - t.x, dy = w.y - t.y;
-          const d = Math.hypot(dx, dy);
-          if (d > 0.1 && d < 50) {
-            svx += (dx / d) * 44;
-            svy += (dy / d) * 44;
-          }
-        }
-
-        const speedMag = Math.hypot(svx, svy);
-        w.isMoving = speedMag > 6;
-        if (Math.abs(svx) > 4) w.facing = svx >= 0 ? 1 : -1;
-        if (w.isMoving) {
-          w.walkPhase = (w.walkPhase || 0) + dt * (5.5 + speedMag * 0.18);
-        }
-
-        const nx = w.x + svx * dt;
-        const ny = w.y + svy * dt;
-        if (nx <= ZONES.wallLeft + 28 || nx >= ZONES.wallRight - 28) w.vx *= -1;
-        if (ny <= ZONES.wildTop + 22 || ny >= ZONES.wildBottom - 16) w.vy *= -1;
-        w.x = Math.max(ZONES.wallLeft + 28, Math.min(ZONES.wallRight - 28, nx));
-        w.y = Math.max(ZONES.wildTop + 22, Math.min(ZONES.wildBottom - 16, ny));
       }
 
-      // Lively prep-phase idle motions on owned units (ready hops, evolution celebration!)
       if (this.phase === 'prep') {
         for (const u of p.owned) {
           if (u.justEvolvedTimer > 0) u.justEvolvedTimer = Math.max(0, u.justEvolvedTimer - dt);
           if (u.hopBurst > 0) u.hopBurst = Math.max(0, u.hopBurst - dt);
-          u.idleHopTimer = (u.idleHopTimer ?? rand(2, 5)) - dt;
-          if (u.idleHopTimer <= 0) {
-            u.idleHopTimer = rand(2.4, 5.5);
-            u.hopBurst = 0.36;
-          }
         }
       }
 
@@ -1045,15 +1346,19 @@ export class GameSimulation {
       }
     }
 
-    if (this.config.hunt && this.relicOrb && this.relicOrb.active) {
-      this.aiRelicTimer -= dt;
-      if (this.aiRelicTimer <= 0) {
+    // Update Central Plaza Boss Raid arena!
+    this._updatePlazaRaid(dt);
+
+    // AI competition for the hidden Mystic Egg (manual search race!)
+    if (this.config.hunt && this.mysticEgg && this.mysticEgg.active) {
+      this.aiEggTimer -= dt;
+      if (this.aiEggTimer <= 0) {
         const aliveAIs = this.players.filter(p => !p.isHuman && !p.dead);
         if (aliveAIs.length > 0) {
           const winner = aliveAIs[randInt(0, aliveAIs.length - 1)];
-          this.relicOrb.active = false;
-          winner.gold += 180 + this.wave * 14;
-          this._broadcast(`⚡ 【${winner.name}】抢先夺得了本回合秘境魂匣！`);
+          this.mysticEgg.active = false;
+          winner.gold += 180 + this.wave * 16;
+          this._broadcast(`🥚 【${winner.name}】抢先在全图找到了本回合的神秘灵蛋！`);
           if (this.cb.onHudDirty) this.cb.onHudDirty();
         }
       }
@@ -1085,11 +1390,11 @@ export class GameSimulation {
     this.timer = 110;
     sfx.waveHorn();
 
-    if (this.config.trade && this.autoTrade) {
-      for (let s = 0; s < this.tradeOffers.length; s++) {
-        if (this.findTradeMatch(this.human, this.tradeOffers[s].give)) {
-          this.executeTrade(s);
-        }
+    // Auto-MEGA Evolution (-ta style) ONLY if enabled AND unit is Lv.100 MAX matching this wave's 7 pedestals!
+    if (this.config.megaAltar && this.autoMega) {
+      for (let s = 0; s < this.megaOffers.length; s++) {
+        const m = this.findMaxedMatchForAltar(this.human, this.megaOffers[s].needId);
+        if (m) this.megaEvolveOwned(m.uid);
       }
     }
 
@@ -1138,8 +1443,27 @@ export class GameSimulation {
           p.enemies.push(enemy);
         }
       }
-      const leftP = this.players[this.getLeftNeighborIdx(0)];
-      this._broadcast(`⚔ 第 ${this.wave} 波开战！【${leftP.name}】派出 ${this.human.enemies.length} 只镜像军团进攻！`);
+
+      // Late-Game Escalating Abyssal Surge from Central Plaza Hexagram (every 2 waves from bossUnlockWave + 2)!
+      const isBossSurge = this.plazaBoss && this.plazaBoss.alive && this.wave >= this.bossUnlockWave + 2 && (this.wave - this.bossUnlockWave) % 2 === 0;
+      if (isBossSurge) {
+        const b = this.plazaBoss;
+        const bDef = UNITS[b.typeId];
+        for (const p of this.players) {
+          if (p.dead) continue;
+          const surge = this._makeBattleActor(p, { typeId: b.typeId, x: (ZONES.wallLeft + ZONES.wallRight) * 0.5, y: ZONES.enemySpawnBottom - 8 }, 'enemy');
+          surge.maxHp = Math.round(b.maxHp * 0.55);
+          surge.hp = surge.maxHp;
+          surge.dmg = Math.round(b.dmg * 0.72);
+          surge.isPlazaBoss = true;
+          surge.title = b.title;
+          p.enemies.push(surge);
+        }
+        this._broadcast(`☠ 第${this.wave}波强袭！中央法阵【${b.title}】分身降临全部赛道！`);
+      } else {
+        const leftP = this.players[this.getLeftNeighborIdx(0)];
+        this._broadcast(`⚔ 第 ${this.wave} 波开战！【${leftP.name}】派出 ${this.human.enemies.length} 只镜像军团进攻！`);
+      }
     }
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('battle');
@@ -1149,7 +1473,7 @@ export class GameSimulation {
   _makeBattleActor(ownerPlayer, src, side) {
     const def = UNITS[src.typeId];
     const maxHp = this._calcMaxHp(ownerPlayer, def);
-    const startShield = (def.skillId === 'iron_wall' || def.isMega && def.passiveId === 'quake_aftershock')
+    const startShield = (def.skillId === 'iron_wall' || (def.isMega && def.passiveId === 'quake_aftershock'))
       ? Math.round(maxHp * 0.28)
       : 0;
     return {
@@ -1174,7 +1498,7 @@ export class GameSimulation {
       skillId: def.skillId,
       passiveId: def.passiveId,
       passiveTier: def.passiveTier || 0,
-      passiveTimer: rand(0.35, 0.85), // Quick first passive trigger right after clash begins!
+      passiveTimer: rand(0.35, 0.85),
       passiveFlash: 0,
       frenzyTimer: 0,
       poisonStacks: 0,
@@ -1224,7 +1548,6 @@ export class GameSimulation {
     for (const p of this.players) {
       if (p.dead) continue;
 
-      // 1. Update persistent ground hazards (Lava Pools & Poison Clouds!)
       for (let i = p.hazards.length - 1; i >= 0; i--) {
         const hz = p.hazards[i];
         hz.life -= dt;
@@ -1252,15 +1575,14 @@ export class GameSimulation {
         if (hz.life <= 0) p.hazards.splice(i, 1);
       }
 
-      // 2. Update projectiles
       for (let i = p.projectiles.length - 1; i >= 0; i--) {
         const pr = p.projectiles[i];
         pr.x += pr.vx * dt;
         pr.y += pr.vy * dt;
         pr.life -= dt;
-        if (pr.school === 'fire' && Math.random() < 0.38) {
+        if (pr.school === 'fire' && Math.random() < 0.35) {
           pushVfx(p, { kind: 'flame_puff', x: pr.x, y: pr.y, vx: 0, vy: -18, r: 4, life: 0.2, maxLife: 0.2 });
-        } else if (pr.school === 'ice' && Math.random() < 0.38) {
+        } else if (pr.school === 'ice' && Math.random() < 0.35) {
           pushVfx(p, { kind: 'ice_shard', x: pr.x, y: pr.y, vx: (Math.random() - 0.5) * 20, vy: 10, rot: Math.random() * 3, r: 3.5, life: 0.22, maxLife: 0.22 });
         }
         const target = pr.target;
@@ -1273,17 +1595,15 @@ export class GameSimulation {
         }
       }
 
-      // 3. Step both armies (including Awakened Passives!)
-      this._stepArmy(p, p.clones, p.enemies, dt, 'ally');
-      this._stepArmy(p, p.enemies, p.clones, dt, 'enemy');
+      this._stepArmy(p, p.clones, p.enemies, dt, 'ally', false);
+      this._stepArmy(p, p.enemies, p.clones, dt, 'enemy', false);
 
-      // 4. Cleanup dead units (Revive, Kill Frenzy, Plague Chain, Ice Shatter, Kill Bounty!)
       this._cleanupDead(p, p.clones, p.enemies, 'ally');
       this._cleanupDead(p, p.enemies, p.clones, 'enemy');
     }
   }
 
-  _stepArmy(lanePlayer, myArmy, foes, dt, side) {
+  _stepArmy(lanePlayer, myArmy, foes, dt, side, isPlazaRaid = false) {
     for (const u of myArmy) {
       if (u.hp <= 0) continue;
       if (u.hitFlash > 0) u.hitFlash -= dt;
@@ -1300,19 +1620,16 @@ export class GameSimulation {
       if (u.shockTimer > 0) u.shockTimer -= dt;
       if (u.freezeImmunity > 0) u.freezeImmunity -= dt;
 
-      // Burn DoT
       if (u.burnTimer > 0) {
         u.burnTimer -= dt;
-        const burnDot = Math.max(2, u.maxHp * 0.03 * dt);
-        u.hp -= burnDot;
+        u.hp -= Math.max(2, u.maxHp * (u.isPlazaBoss ? 0.012 : 0.03) * dt);
       }
 
-      // Corrosive Poison Stacks DoT
       if (u.poisonStacks > 0) {
         u.poisonTick -= dt;
         if (u.poisonTick <= 0) {
           u.poisonTick = 0.7;
-          const pDmg = Math.max(4, Math.round(u.maxHp * 0.018 * u.poisonStacks));
+          const pDmg = Math.max(4, Math.round(u.maxHp * (u.isPlazaBoss ? 0.008 : 0.018) * u.poisonStacks));
           u.hp -= pDmg;
           u.hitFlash = Math.max(u.hitFlash, 0.05);
         }
@@ -1333,16 +1650,14 @@ export class GameSimulation {
       const def = UNITS[u.typeId];
       if (!def) continue;
 
-      if (u.traits.includes('regen') && u.hp < u.maxHp) {
+      if (u.traits.includes('regen') && !u.isPlazaBoss && u.hp < u.maxHp) {
         u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.038 * dt);
       }
 
-      // === AWAKENED PASSIVE ENGINE (Stage 2+ / Tier 1..3!) ===
       if (u.passiveTier >= 1) {
         this._tickAwakenedPassive(lanePlayer, u, myArmy, foes, def, dt);
       }
 
-      // Nearby friendly aura_atk boost
       let auraAtk = 0;
       for (const ally of myArmy) {
         if (ally !== u && ally.hp > 0 && ally.traits.includes('aura_atk') && Math.hypot(ally.x - u.x, ally.y - u.y) < 135) {
@@ -1367,13 +1682,15 @@ export class GameSimulation {
       }
 
       const effSpeed = u.speed * (u.slowTimer > 0 ? 0.52 : 1) * (u.frenzyTimer > 0 ? 1.25 : 1);
+      const effRange = u.range + (nearest?.isPlazaBoss ? 22 : 0);
 
-      if (nearest && bestDist <= u.range) {
+      if (nearest && bestDist <= effRange) {
         if (Math.abs(nearest.x - u.x) > 4) u.facing = nearest.x >= u.x ? 1 : -1;
         u.atkTimer -= dt;
         if (u.atkTimer <= 0) {
-          const ownerP = this.players[u.ownerIdx];
-          u.atkTimer = this._calcAttackCooldown(ownerP, def, auraAtk, berserkBonus, frenzyBonus) * (u.slowTimer > 0 ? 1.42 : 1);
+          const ownerP = u.ownerIdx >= 0 ? this.players[u.ownerIdx] : this.human;
+          u.atkTimer = (u.ownerIdx >= 0 ? this._calcAttackCooldown(ownerP, def, auraAtk, berserkBonus, frenzyBonus) : def.cd)
+            * (u.slowTimer > 0 ? 1.42 : 1);
           u.attackSwing = 1.0;
           const dx = nearest.x - u.x;
           const dy = nearest.y - u.y;
@@ -1410,19 +1727,25 @@ export class GameSimulation {
             vy += (sy / sd) * 56;
           }
         }
-        u.x = Math.max(ZONES.battleLeft + 24, Math.min(ZONES.battleRight - 24, u.x + vx * dt));
-        u.y = Math.max(ZONES.battleTop + 8, Math.min(ZONES.battleBottom - 10, u.y + vy * dt));
-      } else if (side === 'enemy') {
+        if (isPlazaRaid) {
+          u.x = Math.max(95, Math.min(780, u.x + vx * dt));
+          u.y = Math.max(110, Math.min(625, u.y + vy * dt));
+        } else {
+          u.x = Math.max(ZONES.battleLeft + 24, Math.min(ZONES.battleRight - 24, u.x + vx * dt));
+          u.y = Math.max(ZONES.battleTop + 8, Math.min(ZONES.battleBottom - 10, u.y + vy * dt));
+        }
+      } else if (side === 'enemy' && !isPlazaRaid) {
         u.isMoving = true;
         u.walkPhase += dt * (effSpeed * 0.22);
         u.y -= effSpeed * 1.15 * dt;
         if (u.y <= ZONES.battleTop + 8) {
           u.hp = -9999;
           u.leaked = true;
-          lanePlayer.lives = Math.max(0, lanePlayer.lives - 1);
+          const lifeLoss = u.isPlazaBoss ? 3 : 1;
+          lanePlayer.lives = Math.max(0, lanePlayer.lives - lifeLoss);
           if (lanePlayer.isHuman) {
             sfx.leak();
-            this._addFloat(lanePlayer, u.x, ZONES.fenceY + 8, '漏怪 -1命!', '#ff4d4d', true);
+            this._addFloat(lanePlayer, u.x, ZONES.fenceY + 8, `漏怪 -${lifeLoss}命!`, '#ff4d4d', true);
           }
           if (this.cb.onHudDirty) this.cb.onHudDirty();
         }
@@ -1430,10 +1753,9 @@ export class GameSimulation {
     }
   }
 
-  // ==================== AWAKENED PASSIVE SYSTEM (PC POWER FANTASY!) ====================
   _tickAwakenedPassive(lanePlayer, u, myArmy, foes, def, dt) {
     const pid = u.passiveId;
-    const tier = u.passiveTier; // 1 = Stage2, 2 = Lv.100 MAX, 3 = MEGA!
+    const tier = u.passiveTier;
     if (!pid || tier <= 0 || pid === 'blade_frenzy' || pid === 'plague_spread') return;
 
     u.passiveTimer -= dt;
@@ -1445,7 +1767,6 @@ export class GameSimulation {
       return;
     }
 
-    // 1. 🔥 GLOBAL BURN (焚世焦热 — ICONIC PC FIRE SPIRIT PASSIVE! Burns ALL enemies & incinerates low-level mobs!)
     if (pid === 'global_burn') {
       const interval = tier >= 3 ? 0.45 : (tier === 2 ? 0.58 : 0.72);
       u.passiveTimer = interval;
@@ -1454,7 +1775,6 @@ export class GameSimulation {
       const isFireSpirit = def.family === 'ash_imp';
       const baseFactor = (tier >= 3 ? 0.58 : (tier === 2 ? 0.42 : 0.34)) * (isFireSpirit ? 1.25 : 0.92);
 
-      // Sweeping crimson-gold heatwave expanding across the battlefield!
       pushVfx(lanePlayer, {
         kind: 'global_burn_wave',
         x: u.x,
@@ -1475,8 +1795,7 @@ export class GameSimulation {
       for (const f of livingFoes) {
         const fDef = UNITS[f.typeId];
         if (!fDef) continue;
-        // Low-level incineration bonus: smaller-level enemies literally burn to ashes!
-        const isLowerLvl = fDef.lvl < def.lvl * 0.65;
+        const isLowerLvl = !f.isPlazaBoss && fDef.lvl < def.lvl * 0.65;
         const lowLvlMult = isLowerLvl ? (isFireSpirit || tier >= 3 ? 3.2 : 2.6) : 1.0;
         const elMult = getTypeMultiplier(def.atk, fDef.def);
         const tickDmg = Math.max(4, Math.round(u.dmg * baseFactor * lowLvlMult * (0.65 + 0.35 * elMult)));
@@ -1508,21 +1827,18 @@ export class GameSimulation {
       return;
     }
 
-    // 2. ⚡ CHAIN STORM (高压雷暴 — Periodic sky lightning zapping multiple foes!)
     if (pid === 'chain_storm') {
       u.passiveTimer = tier >= 3 ? 0.95 : (tier === 2 ? 1.25 : 1.6);
       u.passiveFlash = 1.0;
       const strikes = tier >= 3 ? 5 : (tier === 2 ? 3 : 2);
-      const targets = livingFoes
-        .sort((a, b) => a.hp - b.hp)
-        .slice(0, strikes);
+      const targets = livingFoes.sort((a, b) => a.hp - b.hp).slice(0, strikes);
       for (const f of targets) {
         const fDef = UNITS[f.typeId];
-        const lowMult = fDef && fDef.lvl < def.lvl * 0.65 ? 2.2 : 1.0;
+        const lowMult = (!f.isPlazaBoss && fDef && fDef.lvl < def.lvl * 0.65) ? 2.2 : 1.0;
         const zapDmg = Math.max(8, Math.round(u.dmg * (0.55 + tier * 0.16) * lowMult));
         f.hp -= zapDmg;
         f.shockTimer = Math.max(f.shockTimer, 1.2);
-        if (tier >= 2) f.stunTimer = Math.max(f.stunTimer, 0.35);
+        if (tier >= 2 && !f.isPlazaBoss) f.stunTimer = Math.max(f.stunTimer, 0.35);
         f.hitFlash = 0.1;
         f.lastAttacker = u;
         this._recordDamage(lanePlayer, u, zapDmg);
@@ -1535,7 +1851,6 @@ export class GameSimulation {
       return;
     }
 
-    // 3. ❄️ FROST AURA (绝对零度域 — Radiates chilling & freezing frost wave!)
     if (pid === 'frost_aura') {
       u.passiveTimer = tier >= 3 ? 0.72 : (tier === 2 ? 0.92 : 1.15);
       u.passiveFlash = 1.0;
@@ -1544,20 +1859,19 @@ export class GameSimulation {
       const hits = livingFoes.filter(f => Math.hypot(f.x - u.x, f.y - u.y) <= rad);
       for (const f of hits) {
         const fDef = UNITS[f.typeId];
-        const lowMult = fDef && fDef.lvl < def.lvl * 0.65 ? 2.2 : 1.0;
+        const lowMult = (!f.isPlazaBoss && fDef && fDef.lvl < def.lvl * 0.65) ? 2.2 : 1.0;
         const frostDmg = Math.max(5, Math.round(u.dmg * (0.34 + tier * 0.12) * lowMult));
         f.hp -= frostDmg;
         f.slowTimer = Math.max(f.slowTimer, 2.0);
         f.lastAttacker = u;
         this._recordDamage(lanePlayer, u, frostDmg);
-        if (tier >= 2 && Math.random() < (tier >= 3 ? 0.38 : 0.22)) {
+        if (tier >= 2 && !f.isPlazaBoss && Math.random() < (tier >= 3 ? 0.38 : 0.22)) {
           this._applySolidFreeze(lanePlayer, f, tier >= 3 ? 1.35 : 0.95);
         }
       }
       return;
     }
 
-    // 4. 👁 GRAVITY CRUSH (虚空坍缩 — Pulls cluster + armor shred + low-HP void execute!)
     if (pid === 'gravity_crush') {
       u.passiveTimer = tier >= 3 ? 1.35 : (tier === 2 ? 1.75 : 2.2);
       u.passiveFlash = 1.0;
@@ -1567,13 +1881,15 @@ export class GameSimulation {
       const hits = livingFoes.filter(f => Math.hypot(f.x - focus.x, f.y - focus.y) <= rad);
       const execPct = tier >= 3 ? 0.26 : (tier === 2 ? 0.20 : 0.14);
       for (const f of hits) {
-        f.x += (focus.x - f.x) * 0.32;
-        f.y += (focus.y - f.y) * 0.32;
+        if (!f.isPlazaBoss) {
+          f.x += (focus.x - f.x) * 0.32;
+          f.y += (focus.y - f.y) * 0.32;
+        }
         f.armorShred = Math.min(8, (f.armorShred || 0) + tier);
         const fDef = UNITS[f.typeId];
-        const lowMult = fDef && fDef.lvl < def.lvl * 0.65 ? 2.2 : 1.0;
+        const lowMult = (!f.isPlazaBoss && fDef && fDef.lvl < def.lvl * 0.65) ? 2.2 : 1.0;
         let vDmg = Math.max(8, Math.round(u.dmg * (0.48 + tier * 0.16) * lowMult));
-        if (f.hp / Math.max(1, f.maxHp) <= execPct) {
+        if (!f.isPlazaBoss && f.hp / Math.max(1, f.maxHp) <= execPct) {
           vDmg = Math.max(vDmg, Math.round(f.hp + 10));
           if (lanePlayer.isHuman && u.side === 'ally' && lanePlayer.floatTexts.length < 28) {
             this._addFloat(lanePlayer, f.x, f.y - 18, '👁 虚空湮灭!', '#e879f9', true);
@@ -1587,7 +1903,6 @@ export class GameSimulation {
       return;
     }
 
-    // 5. ✊ QUAKE AFTERSHOCK (震地金身 — Earthshatter AoE + self shield refresh!)
     if (pid === 'quake_aftershock') {
       u.passiveTimer = tier >= 3 ? 1.5 : (tier === 2 ? 1.9 : 2.4);
       u.passiveFlash = 1.0;
@@ -1599,10 +1914,10 @@ export class GameSimulation {
       for (const f of livingFoes) {
         if (Math.hypot(f.x - u.x, f.y - u.y) <= rad) {
           const fDef = UNITS[f.typeId];
-          const lowMult = fDef && fDef.lvl < def.lvl * 0.65 ? 2.2 : 1.0;
+          const lowMult = (!f.isPlazaBoss && fDef && fDef.lvl < def.lvl * 0.65) ? 2.2 : 1.0;
           const qDmg = Math.max(8, Math.round(u.dmg * (0.55 + tier * 0.18) * lowMult));
           f.hp -= qDmg;
-          f.stunTimer = Math.max(f.stunTimer, tier >= 3 ? 0.8 : 0.5);
+          if (!f.isPlazaBoss) f.stunTimer = Math.max(f.stunTimer, tier >= 3 ? 0.8 : 0.5);
           f.hitFlash = 0.1;
           f.lastAttacker = u;
           this._recordDamage(lanePlayer, u, qDmg);
@@ -1611,7 +1926,6 @@ export class GameSimulation {
       return;
     }
 
-    // 6. 💚 SANCTUARY PULSE (圣泉潮涌 — Heals nearby allies + tidal push damages foes!)
     if (pid === 'sanctuary_pulse') {
       u.passiveTimer = tier >= 3 ? 1.4 : (tier === 2 ? 1.75 : 2.2);
       u.passiveFlash = 1.0;
@@ -1629,7 +1943,9 @@ export class GameSimulation {
         if (Math.hypot(f.x - u.x, f.y - u.y) <= rad * 0.85) {
           const sDmg = Math.max(5, Math.round(u.dmg * (0.35 + tier * 0.12)));
           f.hp -= sDmg;
-          f.y = Math.max(ZONES.battleTop + 14, Math.min(ZONES.battleBottom - 12, f.y + pushDir * (12 + tier * 5)));
+          if (!f.isPlazaBoss) {
+            f.y = Math.max(ZONES.battleTop + 14, Math.min(ZONES.battleBottom - 12, f.y + pushDir * (12 + tier * 5)));
+          }
           f.lastAttacker = u;
           this._recordDamage(lanePlayer, u, sDmg);
         }
@@ -1637,12 +1953,10 @@ export class GameSimulation {
     }
   }
 
-  // Every creature family executes its OWN signature visual & gameplay basic attack!
   _performBasicSkillAttack(lanePlayer, u, nearest, myArmy, foes, nx, ny, dist, school, style, def) {
     const sk = u.skillId;
     u.castAnim = 0.24;
 
-    // 1. ⚡ 磁暴魔偶 / 暴风雷龙 — RADIAL TESLA LIGHTNING SPRAY!
     if (sk === 'tesla_spray') {
       u.lungeX = nx * 6;
       u.lungeY = ny * 6;
@@ -1661,7 +1975,6 @@ export class GameSimulation {
       return;
     }
 
-    // 2. ⚡ 天穹雷鹏 — MULTI-HOP CHAIN LIGHTNING!
     if (sk === 'sky_thunder') {
       const hitSet = [nearest];
       let prev = nearest;
@@ -1680,7 +1993,6 @@ export class GameSimulation {
       return;
     }
 
-    // 3. 💚 灵花祭司 / 极光灵蛟 / 森罗圣鹿 — HEALING BEAM + PROJECTILE!
     if (sk === 'ally_heal' || sk === 'forest_sanctuary') {
       const wounded = myArmy
         .filter(a => a.hp > 0 && a.hp < a.maxHp * 0.96)
@@ -1701,7 +2013,6 @@ export class GameSimulation {
       return;
     }
 
-    // 4. 💧 潮歌海妖 — PIERCING HYDRO BEAM!
     if (sk === 'hydro_beam') {
       const endX = u.x + nx * Math.max(dist + 60, 175);
       const endY = u.y - 8 + ny * Math.max(dist + 60, 175);
@@ -1720,7 +2031,6 @@ export class GameSimulation {
       return;
     }
 
-    // 5. 🔥 炎牙魔犬 / 炼狱炎龙 — WIDE FLAME BREATH CONE!
     if (sk === 'flame_breath' || sk === 'dragon_inferno') {
       u.lungeX = nx * 9;
       u.lungeY = ny * 9;
@@ -1733,7 +2043,6 @@ export class GameSimulation {
       return;
     }
 
-    // 6. 🌊 沧澜钳魔 — TIDAL KNOCKBACK!
     if (sk === 'tidal_push') {
       u.lungeX = nx * 16;
       u.lungeY = ny * 14;
@@ -1741,7 +2050,7 @@ export class GameSimulation {
       this._applyHit(lanePlayer, u, nearest, true, false, 1.0);
       const pushDir = u.side === 'ally' ? 1 : -1;
       for (const f of foes) {
-        if (f.hp > 0 && Math.hypot(f.x - nearest.x, f.y - nearest.y) <= 60) {
+        if (f.hp > 0 && !f.isPlazaBoss && Math.hypot(f.x - nearest.x, f.y - nearest.y) <= 60) {
           f.y = Math.max(ZONES.battleTop + 14, Math.min(ZONES.battleBottom - 12, f.y + pushDir * 24));
           f.knockY = pushDir * 14;
         }
@@ -1749,7 +2058,6 @@ export class GameSimulation {
       return;
     }
 
-    // 7. 🌋 熔岩魔怪 — LAVA POOL!
     if (sk === 'lava_pool') {
       u.lungeX = nx * 14;
       u.lungeY = ny * 12;
@@ -1762,7 +2070,6 @@ export class GameSimulation {
       return;
     }
 
-    // 8. ❄️ 霜翼冰凰 — MULTI-SPEAR FROST VOLLEY!
     if (sk === 'phoenix_freeze') {
       const targets = foes
         .filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= u.range + 50)
@@ -1781,9 +2088,8 @@ export class GameSimulation {
       return;
     }
 
-    // 9. DEFAULT RANGED / MELEE SIGNATURE ATTACKS
     if (u.range >= 65) {
-      u.lungeX = -nx * 5; // snappy ranged recoil!
+      u.lungeX = -nx * 5;
       u.lungeY = -ny * 5;
       if (school === 'lightning') {
         pushVfx(lanePlayer, { kind: 'lightning', x: u.x, y: u.y - 12, x2: nearest.x, y2: nearest.y - 8, color: '#ffe14d', life: 0.22, maxLife: 0.22 });
@@ -1826,10 +2132,10 @@ export class GameSimulation {
 
     if (lanePlayer.isHuman) {
       sfx.elementHit(school, true);
-      if ((u.side === 'ally' || def.legendary || def.isMega) && lanePlayer.floatTexts.length < 24) {
+      if ((u.side === 'ally' || def.legendary || def.isMega || u.isPlazaBoss) && lanePlayer.floatTexts.length < 24) {
         this._addFloat(lanePlayer, u.x, u.y - 28, `${def.isMega ? '🌟' : '✦'} ${def.skillName}`, def.isMega ? '#ffe066' : style.hi, true);
       }
-      if ((def.legendary || def.isMega) && this.cb.onShake) this.cb.onShake(def.isMega ? 8 : 6);
+      if ((def.legendary || def.isMega || u.isPlazaBoss) && this.cb.onShake) this.cb.onShake(def.isMega ? 8 : 6);
     }
 
     if (sk === 'tesla_spray') {
@@ -1839,16 +2145,14 @@ export class GameSimulation {
       const list = victims.length > 0 ? victims : [target];
       spawnTeslaSpray(lanePlayer, u.x, u.y, list, def.isMega ? 230 : 185, true);
       for (const v of list) {
-        v.stunTimer = Math.max(v.stunTimer, 0.8);
+        if (!v.isPlazaBoss) v.stunTimer = Math.max(v.stunTimer, 0.8);
         this._applyHit(lanePlayer, u, v, false, true, def.isMega ? 1.85 : 1.55, true);
       }
       return;
     }
 
     if (sk === 'phoenix_freeze' || sk === 'frost_spikes' || sk === 'counter_freeze') {
-      if (sk === 'counter_freeze') {
-        u.shieldHp = (u.shieldHp || 0) + Math.round(u.maxHp * 0.25);
-      }
+      if (sk === 'counter_freeze') u.shieldHp = (u.shieldHp || 0) + Math.round(u.maxHp * 0.25);
       const cx = sk === 'counter_freeze' ? u.x : target.x;
       const cy = sk === 'counter_freeze' ? u.y : target.y;
       const rad = (sk === 'phoenix_freeze' ? 132 : 100) + (def.isMega ? 40 : 0);
@@ -1857,7 +2161,7 @@ export class GameSimulation {
       if (lanePlayer.isHuman) sfx.freezeSnap();
       const hits = foes.filter(f => f.hp > 0 && Math.hypot(f.x - cx, f.y - cy) <= rad).slice(0, def.isMega ? 9 : 6);
       for (const f of hits) {
-        this._applySolidFreeze(lanePlayer, f, def.isMega ? 2.0 : (sk === 'phoenix_freeze' ? 1.75 : 1.25));
+        if (!f.isPlazaBoss) this._applySolidFreeze(lanePlayer, f, def.isMega ? 2.0 : (sk === 'phoenix_freeze' ? 1.75 : 1.25));
         this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.75 : 1.12, true);
       }
       return;
@@ -1869,7 +2173,7 @@ export class GameSimulation {
         pushVfx(lanePlayer, { kind: 'lightning', x: f.x + (Math.random() - 0.5) * 14, y: f.y - 175, x2: f.x, y2: f.y, color: '#ffe14d', thick: true, life: 0.34, maxLife: 0.34 });
         pushVfx(lanePlayer, { kind: 'pillar', x: f.x, y: f.y, color: '#ffe14d', width: 34, life: 0.32, maxLife: 0.32 });
         spawnElementalImpact(lanePlayer, f.x, f.y, 'lightning', 1.45);
-        f.stunTimer = Math.max(f.stunTimer, 0.85);
+        if (!f.isPlazaBoss) f.stunTimer = Math.max(f.stunTimer, 0.85);
         this._applyHit(lanePlayer, u, f, false, true, 1.65, true);
       }
       return;
@@ -1893,15 +2197,13 @@ export class GameSimulation {
       const aliveFoes = foes.filter(f => f.hp > 0);
       let victim = target;
       if (aliveFoes.length > 0) {
-        if (sk === 'execute_slash') {
-          victim = aliveFoes.sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
-        } else {
-          victim = aliveFoes.sort((a, b) => Math.hypot(b.x - u.x, b.y - u.y) - Math.hypot(a.x - u.x, a.y - u.y))[0];
-        }
+        victim = sk === 'execute_slash'
+          ? aliveFoes.sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0]
+          : aliveFoes.sort((a, b) => Math.hypot(b.x - u.x, b.y - u.y) - Math.hypot(a.x - u.x, a.y - u.y))[0];
       }
       const ox = u.x, oy = u.y;
-      u.x = Math.max(ZONES.battleLeft + 26, Math.min(ZONES.battleRight - 26, victim.x + (Math.random() < 0.5 ? -26 : 26)));
-      u.y = Math.max(ZONES.battleTop + 14, Math.min(ZONES.battleBottom - 14, victim.y));
+      u.x = victim.x + (Math.random() < 0.5 ? -28 : 28);
+      u.y = victim.y;
       pushVfx(lanePlayer, { kind: 'blink_trail', x: ox, y: oy - 10, x2: u.x, y2: u.y - 10, color: style.main, life: 0.34, maxLife: 0.34 });
       pushVfx(lanePlayer, { kind: 'shadow_claw', x: victim.x, y: victim.y - 8, angle: -0.7, color: style.main, life: 0.32, maxLife: 0.32 });
       const execMult = (sk === 'execute_slash' && victim.hp < victim.maxHp * 0.45) ? 2.8 : 2.25;
@@ -1936,8 +2238,10 @@ export class GameSimulation {
       spawnElementalImpact(lanePlayer, target.x, target.y, 'psychic', 1.75);
       const pulled = foes.filter(f => f.hp > 0 && Math.hypot(f.x - target.x, f.y - target.y) <= (def.isMega ? 150 : 120)).slice(0, 8);
       for (const f of pulled) {
-        f.x += (target.x - f.x) * 0.42;
-        f.y += (target.y - f.y) * 0.42;
+        if (!f.isPlazaBoss) {
+          f.x += (target.x - f.x) * 0.42;
+          f.y += (target.y - f.y) * 0.42;
+        }
         f.armorShred = Math.min(8, (f.armorShred || 0) + 2);
         this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.85 : 1.08, true);
       }
@@ -2005,7 +2309,7 @@ export class GameSimulation {
       if (f === target || f.hp <= 0) continue;
       if (Math.hypot(f.x - target.x, f.y - target.y) <= radius && extra < (def.isMega ? 7 : 5)) {
         extra++;
-        if (sk === 'quake_slam' || sk === 'titan_cataclysm' || sk === 'breaker_combo') {
+        if (!f.isPlazaBoss && (sk === 'quake_slam' || sk === 'titan_cataclysm' || sk === 'breaker_combo')) {
           f.stunTimer = Math.max(f.stunTimer, sk === 'titan_cataclysm' ? 1.5 : 1.0);
         }
         this._applyHit(lanePlayer, u, f, false, true, 1.0, true);
@@ -2014,7 +2318,7 @@ export class GameSimulation {
   }
 
   _applySolidFreeze(lanePlayer, victim, duration) {
-    if (!victim || victim.hp <= 0) return false;
+    if (!victim || victim.hp <= 0 || victim.isPlazaBoss) return false;
     if ((victim.freezeImmunity || 0) > 0 && victim.freezeTimer <= 0) {
       victim.slowTimer = Math.max(victim.slowTimer, 1.8);
       return false;
@@ -2039,7 +2343,7 @@ export class GameSimulation {
     if (!aDef || !tDef) return;
     const school = attacker.school || 'normal';
 
-    if (target.traits.includes('evade') && !isUlt && Math.random() < 0.30) {
+    if (target.traits.includes('evade') && !isUlt && !target.isPlazaBoss && Math.random() < 0.30) {
       if (lanePlayer.isHuman && lanePlayer.floatTexts.length < 28) {
         this._addFloat(lanePlayer, target.x, target.y - 12, '闪避', '#c77dff', false);
       }
@@ -2059,7 +2363,7 @@ export class GameSimulation {
       ? 1 - (0.06 * armor) / (1 + 0.06 * armor)
       : 2 - Math.pow(0.94, -armor);
 
-    const overtimeMult = this.timer < 68 ? (1 + (68 - this.timer) * 0.045) : 1.0;
+    const overtimeMult = (this.phase === 'battle' && this.timer < 68) ? (1 + (68 - this.timer) * 0.045) : 1.0;
     const isCrit = attacker.traits.includes('crit') && Math.random() < (attacker.frenzyTimer > 0 ? 0.45 : 0.25);
     let dmg = Math.max(1, Math.round(attacker.dmg * powerMult * overtimeMult * mult * armorMult * (isCrit ? 2.0 : 1.0)));
 
@@ -2078,13 +2382,14 @@ export class GameSimulation {
     target.energy = Math.min(target.maxEnergy, (target.energy || 0) + 9);
     this._recordDamage(lanePlayer, attacker, dmg);
 
-    const kdx = target.x - attacker.x;
-    const kdy = target.y - attacker.y;
-    const kd = Math.max(1, Math.hypot(kdx, kdy));
-    target.knockX = (kdx / kd) * (isUlt || isCrit || mult >= 2 ? 11 : 4.5);
-    target.knockY = (kdy / kd) * (isUlt || isCrit || mult >= 2 ? 8.5 : 3.5);
+    if (!target.isPlazaBoss) {
+      const kdx = target.x - attacker.x;
+      const kdy = target.y - attacker.y;
+      const kd = Math.max(1, Math.hypot(kdx, kdy));
+      target.knockX = (kdx / kd) * (isUlt || isCrit || mult >= 2 ? 11 : 4.5);
+      target.knockY = (kdy / kd) * (isUlt || isCrit || mult >= 2 ? 8.5 : 3.5);
+    }
 
-    // Reactive defender skills
     if ((target.skillId === 'phoenix_freeze' || target.skillId === 'counter_freeze') && attacker.hp > 0) {
       const freezeDur = target.skillId === 'phoenix_freeze' ? 1.65 : 1.3;
       const froze = this._applySolidFreeze(lanePlayer, attacker, freezeDur);
@@ -2094,16 +2399,14 @@ export class GameSimulation {
       }
     }
 
-    if (target.traits.includes('thorns') && attacker.hp > 0 && kd < 95) {
+    if (target.traits.includes('thorns') && attacker.hp > 0 && Math.hypot(target.x - attacker.x, target.y - attacker.y) < 95) {
       const refDmg = Math.max(3, Math.round(dmg * 0.25));
       attacker.hp -= refDmg;
       attacker.hitFlash = 0.08;
       attacker.lastAttacker = target;
       if (target.skillId === 'lava_pool') attacker.burnTimer = Math.max(attacker.burnTimer, 1.5);
-      pushVfx(lanePlayer, { kind: 'spark', x: attacker.x, y: attacker.y - 6, vx: -kdx * 0.5, vy: -45, color: target.school === 'fire' ? '#ff6b2b' : '#4ade80', r: 3.5, life: 0.25, maxLife: 0.25 });
     }
 
-    // Status effects
     if (school === 'ice') {
       target.slowTimer = Math.max(target.slowTimer, isUlt ? 3.2 : 2.1);
       if ((attacker.skillId === 'frost_spikes' || attacker.skillId === 'phoenix_freeze') && Math.random() < 0.34) {
@@ -2111,9 +2414,7 @@ export class GameSimulation {
       }
     } else if (school === 'fire' || school === 'dragon') {
       target.burnTimer = Math.max(target.burnTimer, isUlt ? 3.2 : 2.2);
-      if (attacker.skillId === 'burn_shred') {
-        target.armorShred = Math.min(8, (target.armorShred || 0) + 1);
-      }
+      if (attacker.skillId === 'burn_shred') target.armorShred = Math.min(8, (target.armorShred || 0) + 1);
     } else if (school === 'poison' || attacker.passiveId === 'plague_spread') {
       if (attacker.passiveTier >= 1) {
         target.poisonStacks = Math.min(5, (target.poisonStacks || 0) + 1);
@@ -2121,8 +2422,8 @@ export class GameSimulation {
       }
     } else if (school === 'lightning') {
       target.shockTimer = Math.max(target.shockTimer, isUlt ? 1.6 : 0.85);
-      if (isUlt && Math.random() < 0.45) target.stunTimer = Math.max(target.stunTimer, 0.75);
-    } else if (school === 'fighter' && (isUlt || (attacker.traits.includes('stun') && Math.random() < 0.22))) {
+      if (isUlt && !target.isPlazaBoss && Math.random() < 0.45) target.stunTimer = Math.max(target.stunTimer, 0.75);
+    } else if (school === 'fighter' && !target.isPlazaBoss && (isUlt || (attacker.traits.includes('stun') && Math.random() < 0.22))) {
       target.stunTimer = Math.max(target.stunTimer, 0.85);
     }
 
@@ -2141,7 +2442,7 @@ export class GameSimulation {
         this._addFloat(lanePlayer, target.x, target.y - 16, `克制 -${dmg}!`, '#ffd98a', true);
       } else if (isCrit) {
         this._addFloat(lanePlayer, target.x, target.y - 16, `暴击 -${dmg}`, '#ff9f1c', true);
-      } else if (isUlt || Math.random() < 0.28) {
+      } else if (isUlt || target.isPlazaBoss || Math.random() < 0.28) {
         this._addFloat(lanePlayer, target.x, target.y - 10, `-${dmg}`, target.side === 'enemy' ? '#f5f8fc' : '#ff8c8c', isUlt);
       }
     }
@@ -2168,8 +2469,7 @@ export class GameSimulation {
       const u = myArmy[i];
       if (u.hp > 0) continue;
       if (!u.leaked) {
-        // 1. Revive trait
-        if (u.traits.includes('revive') && !u.revived) {
+        if (u.traits.includes('revive') && !u.revived && !u.isPlazaBoss) {
           u.revived = true;
           u.hp = Math.round(u.maxHp * 0.7);
           u.freezeTimer = 0;
@@ -2183,12 +2483,11 @@ export class GameSimulation {
         const killer = u.lastAttacker;
         const uDef = UNITS[u.typeId];
 
-        // 2. Live Kill Bounty Gold for enemy kills!
         if (side === 'enemy' && uDef) {
           this._recordKill(lanePlayer, killer);
           const cap = 160 + this.wave * 40;
           if (lanePlayer.waveBountyEarned < cap) {
-            const bounty = uDef.isMega ? 25 : (uDef.isMaxNormal ? 12 : (uDef.stage >= 2 ? 6 : 3));
+            const bounty = u.isPlazaBoss ? 120 : (uDef.isMega ? 25 : (uDef.isMaxNormal ? 12 : (uDef.stage >= 2 ? 6 : 3)));
             lanePlayer.gold += bounty;
             lanePlayer.waveBountyEarned += bounty;
             if (lanePlayer.isHuman) {
@@ -2200,9 +2499,7 @@ export class GameSimulation {
           }
         }
 
-        // 3. Killer Awakened Passive Reactions (Kill Frenzy, MEGA Burn Chain, Plague Spread, Ice Shatter!)
         if (killer && killer.hp > 0 && killer.passiveTier >= 1) {
-          // ⚔ Blade Frenzy: Kill resets attack cooldown + bursts AoE cleave!
           if (killer.passiveId === 'blade_frenzy') {
             killer.atkTimer = Math.min(killer.atkTimer, 0.06);
             killer.energy = Math.min(killer.maxEnergy, (killer.energy || 0) + 28);
@@ -2220,7 +2517,6 @@ export class GameSimulation {
               }
             }
           }
-          // 🔥 MEGA Global Burn Death Explosion!
           if (killer.passiveId === 'global_burn' && killer.passiveTier >= 3 && u.burnTimer > 0) {
             const bRad = 96;
             pushVfx(lanePlayer, { kind: 'fire_burst', x: u.x, y: u.y, r: bRad, life: 0.36, maxLife: 0.36 });
@@ -2236,7 +2532,6 @@ export class GameSimulation {
           }
         }
 
-        // ☠ Plague Spread Death Nova (any poisoned unit erupts & infects neighbors!)
         if ((u.poisonStacks || 0) > 0) {
           const pRad = 92;
           pushVfx(lanePlayer, { kind: 'poison_cloud', x: u.x, y: u.y, r: pRad, life: 0.55, maxLife: 0.55 });
@@ -2251,7 +2546,6 @@ export class GameSimulation {
           }
         }
 
-        // ❄️ Ice Shatter Explosion on frozen death!
         if ((u.freezeTimer || 0) > 0 && foes.some(f => f.hp > 0 && f.passiveId === 'frost_aura' && f.passiveTier >= 2)) {
           const sRad = 90;
           spawnFreezeSnap(lanePlayer, u.x, u.y, 1.3);
@@ -2266,7 +2560,6 @@ export class GameSimulation {
           }
         }
 
-        // 4. Self-Destruct Supernova
         if (u.traits.includes('explode')) {
           const blastDmg = Math.round(u.maxHp * 0.48 + u.dmg * 4.5);
           const nearFoes = foes.filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= 122);
@@ -2274,9 +2567,7 @@ export class GameSimulation {
           pushVfx(lanePlayer, { kind: 'ground_crack', x: u.x, y: u.y + 8, r: 76, seed: Math.random() * 10, life: 1.9, maxLife: 1.9 });
           pushVfx(lanePlayer, { kind: 'fire_burst', x: u.x, y: u.y, r: 108, life: 0.5, maxLife: 0.5 });
           pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: 122, color: '#ff6b35', life: 0.52, maxLife: 0.52, lineWidth: 5 });
-          if (u.school === 'lightning') {
-            spawnTeslaSpray(lanePlayer, u.x, u.y, nearFoes.slice(0, 6), 124, true);
-          }
+          if (u.school === 'lightning') spawnTeslaSpray(lanePlayer, u.x, u.y, nearFoes.slice(0, 6), 124, true);
           this._spawnSparks(lanePlayer, u.x, u.y, '#ffe066', 14);
           if (lanePlayer.isHuman) {
             sfx.boom();
@@ -2286,7 +2577,7 @@ export class GameSimulation {
           for (const f of nearFoes) {
             f.hp -= blastDmg;
             f.hitFlash = 0.16;
-            f.stunTimer = Math.max(f.stunTimer, 0.85);
+            if (!f.isPlazaBoss) f.stunTimer = Math.max(f.stunTimer, 0.85);
             f.lastAttacker = u;
             this._recordDamage(lanePlayer, u, blastDmg);
           }
@@ -2305,7 +2596,6 @@ export class GameSimulation {
   }
 
   _endWaveBattle() {
-    // Compute Human Wave MVP before clearing stats!
     let mvpText = '';
     let bestName = null;
     let bestScore = 0;
@@ -2339,8 +2629,8 @@ export class GameSimulation {
 
       for (const u of p.owned) u.hp = u.maxHp;
 
-      while (p.pendingRelicUnits.length > 0) {
-        const rid = p.pendingRelicUnits.shift();
+      while (p.pendingEggUnits.length > 0) {
+        const rid = p.pendingEggUnits.shift();
         this._addOwnedUnit(p, rid, UNITS[rid]?.catchCost || 25);
       }
 
@@ -2369,26 +2659,40 @@ export class GameSimulation {
     this.phase = 'prep';
     this.timer = this.wavePrepSec;
 
-    if (this.config.trade) this._rotateTradeZone();
-    if (this.config.hunt) this._spawnRelicOrb();
+    // Rotate 7-Pedestal MEGA Altar every wave!
+    if (this.config.megaAltar) this._rotateMegaAltar();
+    // Spawn a fresh hidden Mystic Egg somewhere across the 10 lanes or Central Plaza!
+    if (this.config.hunt) this._spawnMysticEgg();
+
+    // Escalating Central Plaza Hexagram Boss Spawns ("后期图片上这个区会刷出怪 一次比一次强")!
+    let bossSpawnedNow = false;
+    if (this.wave >= this.bossUnlockWave) {
+      if (!this.plazaBoss || !this.plazaBoss.alive) {
+        this._spawnPlazaBoss(this.plazaBossTier + 1);
+        bossSpawnedNow = true;
+      } else if ((this.wave - this.bossUnlockWave) % 3 === 0) {
+        // Boss escalates even if left undefeated for 3 waves — grows stronger!
+        this._spawnPlazaBoss(this.plazaBossTier + 1);
+        bossSpawnedNow = true;
+      }
+    }
 
     for (const p of this.players) {
       if (!p.isHuman && !p.dead) this._runAIPrep(p, false);
     }
 
-    const incomeMsg = this.wave - 1 <= this.incomeCapWave
-      ? `+${this.config.income * (this.wave - 1)}G`
-      : `停薪期`;
-    this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 野生+4${mvpText}`);
+    if (!bossSpawnedNow) {
+      const incomeMsg = this.wave - 1 <= this.incomeCapWave
+        ? `+${this.config.income * (this.wave - 1)}G`
+        : `停薪期`;
+      const eggMsg = this.config.hunt ? ' · 🥚神秘灵蛋已随机藏匿全图' : '';
+      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 祭坛7格已刷新${eggMsg}${mvpText}`);
+    }
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('prep');
     if (this.cb.onHudDirty) this.cb.onHudDirty();
   }
 
-  // PC-paced AI progression:
-  // Wave 1-2: large swarms of Lv.1s + 1-2 awakened carries (so player's Fire Spirit / AoE passives feel AMAZING!)
-  // Wave 3-5: solid Stage 2 & Lv.100 MAX armies
-  // Wave 6+: AI begins strictly-maxed MEGA Evolutions for thrilling late-game clashes!
   _runAIPrep(p, isOpening) {
     if (p.harvesters < 3 && p.gold >= 1400 && Math.random() < 0.35) {
       p.gold -= 400;
@@ -2403,7 +2707,6 @@ export class GameSimulation {
       }
     }
 
-    // Catch a rich pack of cheap wilds right away!
     const targetCount = Math.min(28, isOpening ? randInt(12, 16) : Math.min(26, 12 + Math.floor(this.wave * 1.1)));
     let safety = 0;
     while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 24) {
@@ -2411,7 +2714,7 @@ export class GameSimulation {
       const pickIdx = p.wilds.findIndex(w => {
         const d = UNITS[w.typeId];
         if (!d) return false;
-        if (d.legendary && (p.hasLegendary || isOpening)) return false; // Keep Wave 1 fair & fun!
+        if (d.legendary && (p.hasLegendary || isOpening)) return false;
         return p.gold >= d.catchCost;
       });
       if (pickIdx < 0) break;
@@ -2425,18 +2728,6 @@ export class GameSimulation {
       }
     }
 
-    if (this.config.trade && this.tradeOffers.length > 0 && !isOpening) {
-      for (const offer of this.tradeOffers) {
-        const m = this.findTradeMatch(p, offer.give);
-        if (m && UNITS[offer.getId] && !UNITS[offer.getId].isMega) {
-          m.typeId = offer.getId;
-          m.maxHp = this._calcMaxHp(p, UNITS[offer.getId]);
-          m.hp = m.maxHp;
-        }
-      }
-    }
-
-    // Wave-scaled upgrade cap so early waves have awesome Lv.1 small fry to burn, while mid/late waves ramp hard!
     const maxEvoOps = isOpening ? randInt(1, 2) : Math.min(14, 2 + Math.floor(this.wave * 1.2));
     const maxAllowedStage = this.wave <= 2 ? 2 : 3;
     const reserve = Math.floor(p.gold * (isOpening ? 0.45 : 0.16));
@@ -2463,20 +2754,17 @@ export class GameSimulation {
       pick.u.hp = pick.u.maxHp;
     }
 
-    // From Wave 5+, AI can strictly MEGA evolve units that have ALREADY reached Lv.100 MAX!
-    if (this.wave >= 5) {
-      const megaCandidates = p.owned.filter(u => {
-        const d = UNITS[u.typeId];
-        return d?.isMaxNormal && d.megaId && UNITS[d.megaId] && p.gold >= UNITS[d.megaId].cost + 200;
-      });
-      if (megaCandidates.length > 0 && Math.random() < 0.55) {
-        const u = megaCandidates[0];
-        const md = UNITS[UNITS[u.typeId].megaId];
-        p.gold -= md.cost;
-        u.invested += md.cost;
-        u.typeId = md.id;
-        u.maxHp = this._calcMaxHp(p, md);
-        u.hp = u.maxHp;
+    // AI STRICTLY follows the exact same PC 7-Pedestal MEGA Altar rule (Lv.100 MAX + matched pedestal!)
+    if (this.config.megaAltar && this.wave >= 4 && this.megaOffers.length > 0) {
+      for (const offer of this.megaOffers) {
+        const match = this.findMaxedMatchForAltar(p, offer.needId);
+        if (match && UNITS[offer.megaId]) {
+          const md = UNITS[offer.megaId];
+          match.typeId = md.id;
+          match.invested = Math.max(match.invested, md.cost);
+          match.maxHp = this._calcMaxHp(p, md);
+          match.hp = match.maxHp;
+        }
       }
     }
 
