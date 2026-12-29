@@ -1,51 +1,40 @@
 import { ELEMENTS, ROW_INFO, UNITS } from '../data/creatures.js';
 import { assets, getSpriteKeyForUnit } from './assets.js';
 import {
+  LANE_W,
+  LANE_H,
+  ZONES,
+  PLAYER_BIOMES,
+  WORLD_W,
+  WORLD_H,
+  LANE_RECTS,
+  PLAZA_STRIP_RECT,
+  PLAZA_CORE_RECT,
+  PLAZA_HEX_WORLD,
+  PLAZA_PEDESTALS_WORLD,
+  zoneLocalToWorld,
+} from './world_layout.js';
+import {
   drawGroundDecals,
   drawProjectiles,
   drawForegroundVfx,
   drawUnitStatusOverlays,
 } from './vfx.js';
 
-// Exact 16:9 logical world coordinate space aligned pixel-for-pixel with assets/bg/bg_lane.jpg & bg_plaza.jpg!
-export const LANE_W = 1280;
-export const LANE_H = 720;
-
-export const ZONES = {
-  wallLeft: 345,
-  wallRight: 935,
-  battleLeft: 300,
-  battleRight: 980,
-  wildTop: 112,
-  wildBottom: 326,
-  fenceY: 364,
-  battleTop: 398,
-  battleBottom: 642,
-  enemySpawnTop: 586,
-  enemySpawnBottom: 644,
-  forestLeft: 1025,
-  forestRight: 1215,
-  totems: [
-    { x: 496, y: 248 },
-    { x: 782, y: 248 },
-  ],
-  torches: [
-    { x: 378, y: 124 }, { x: 902, y: 124 },
-    { x: 344, y: 256 }, { x: 936, y: 256 },
-    { x: 286, y: 492 }, { x: 992, y: 492 },
-  ],
+export {
+  LANE_W,
+  LANE_H,
+  ZONES,
+  PLAYER_BIOMES,
+  WORLD_W,
+  WORLD_H,
+  LANE_RECTS,
+  PLAZA_STRIP_RECT,
+  PLAZA_CORE_RECT,
+  PLAZA_HEX_WORLD,
+  PLAZA_PEDESTALS_WORLD,
+  zoneLocalToWorld,
 };
-
-// Exact measured center of the glowing hexagram circle in assets/bg/bg_plaza.jpg!
-export const PLAZA_HEX_CENTER = { x: 433, y: 362 };
-
-// Exact positions of the 7 carved stone pedestals in assets/bg/bg_plaza.jpg (7-Slot Rotating MEGA Altar!)
-export const PLAZA_PEDESTALS = [
-  { x: 892, y: 204 }, { x: 1006, y: 204 },
-  { x: 908, y: 286 }, { x: 1028, y: 286 },
-  { x: 926, y: 376 }, { x: 1054, y: 376 },
-  { x: 1022, y: 468 },
-];
 
 export const PLAYER_COLORS = [
   '#e63946', '#3a86ff', '#2ec4b6', '#9b5de5', '#f4d35e',
@@ -60,38 +49,40 @@ export class GameRenderer {
     this.mmCtx = minimapCanvas.getContext('2d');
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    // Base fit transform (computed on resize/camera mode switch)
-    this.baseScaleX = 1;
-    this.baseScaleY = 1;
-    this.baseOffsetX = 0;
-    this.baseOffsetY = 0;
-
-    // Interactive user zoom & pan ("拉大看" — pinch-to-zoom, mouse wheel, +/- buttons, drag pan!)
-    this.camZoom = 1.0;
-    this.camPanX = 0;
-    this.camPanY = 0;
-    this.minZoom = 1.0;
-    this.maxZoom = 2.6;
-
-    // Effective transform (base * zoom + pan)
-    this.scaleX = 1;
-    this.scaleY = 1;
-    this.offsetX = 0;
-    this.offsetY = 0;
     this.viewW = 1;
     this.viewH = 1;
-
     this.isPortrait = false;
+
+    // Unified Isotropic Full-World Camera (center worldX, worldY + uniform CSS px / world-unit scale)
+    this.camX = LANE_RECTS[0].cx;
+    this.camY = LANE_RECTS[0].cy;
+    this.camScale = 0.65;
+    this.laneFitScale = 0.65;
+    this.plazaFitScale = 0.45;
+    this.fullWorldScale = 0.14;
+    this.minScale = 0.12;
+    this.maxScale = 1.8;
+
+    // Back-compat exposed transform values (for screenToWorld / sprite aspect math)
+    this.scaleX = 0.65;
+    this.scaleY = 0.65;
+    this.offsetX = 0;
+    this.offsetY = 0;
+
+    // Smooth camera glide target { x, y, scale }
+    this.glideTarget = null;
+    this._initializedCamera = false;
+
     this.time = 0;
     this.shake = 0;
 
-    this.embers = Array.from({ length: 18 }, () => ({
-      x: Math.random() * LANE_W,
-      y: Math.random() * LANE_H,
-      vx: (Math.random() - 0.5) * 14,
-      vy: -10 - Math.random() * 16,
-      r: 1.2 + Math.random() * 1.8,
-      a: 0.22 + Math.random() * 0.4,
+    this.embers = Array.from({ length: 24 }, () => ({
+      x: Math.random() * WORLD_W,
+      y: Math.random() * WORLD_H,
+      vx: (Math.random() - 0.5) * 18,
+      vy: -12 - Math.random() * 18,
+      r: 1.6 + Math.random() * 2.0,
+      a: 0.2 + Math.random() * 0.35,
     }));
 
     this.resize();
@@ -101,84 +92,7 @@ export class GameRenderer {
     this.shake = Math.max(this.shake, amount);
   }
 
-  resetCameraView() {
-    this.camZoom = 1.0;
-    this.camPanX = 0;
-    this.camPanY = 0;
-    this._syncEffectiveTransform();
-  }
-
-  setZoom(nextZoom, pivotClientX = null, pivotClientY = null) {
-    const clamped = Math.max(this.minZoom, Math.min(this.maxZoom, nextZoom));
-    if (Math.abs(clamped - this.camZoom) < 0.001) return this.camZoom;
-
-    const rect = this.canvas.getBoundingClientRect();
-    const px = pivotClientX !== null ? (pivotClientX - rect.left) : (this.viewW * 0.5);
-    const py = pivotClientY !== null ? (pivotClientY - rect.top) : (this.viewH * 0.5);
-
-    // Keep exact world point under cursor/fingers anchored during zoom!
-    const worldX = (px - this.offsetX) / Math.max(0.01, this.scaleX);
-    const worldY = (py - this.offsetY) / Math.max(0.01, this.scaleY);
-
-    this.camZoom = clamped;
-    const newSX = this.baseScaleX * this.camZoom;
-    const newSY = this.baseScaleY * this.camZoom;
-    const desiredOffX = px - worldX * newSX;
-    const desiredOffY = py - worldY * newSY;
-
-    // Derive pan offset from base center zoom
-    const centerOffX = this.viewW * 0.5 + (this.baseOffsetX - this.viewW * 0.5) * this.camZoom;
-    const centerOffY = this.viewH * 0.5 + (this.baseOffsetY - this.viewH * 0.5) * this.camZoom;
-    this.camPanX = desiredOffX - centerOffX;
-    this.camPanY = desiredOffY - centerOffY;
-
-    this._syncEffectiveTransform();
-    return this.camZoom;
-  }
-
-  panByScreenDelta(dx, dy) {
-    this.camPanX += dx;
-    this.camPanY += dy;
-    this._syncEffectiveTransform();
-  }
-
-  _syncEffectiveTransform() {
-    this.scaleX = this.baseScaleX * this.camZoom;
-    this.scaleY = this.baseScaleY * this.camZoom;
-    const centerOffX = this.viewW * 0.5 + (this.baseOffsetX - this.viewW * 0.5) * this.camZoom;
-    const centerOffY = this.viewH * 0.5 + (this.baseOffsetY - this.viewH * 0.5) * this.camZoom;
-
-    let effOffX = centerOffX + this.camPanX;
-    let effOffY = centerOffY + this.camPanY;
-
-    // Generous clamping across the full 1280x720 painted scene so you can pan into forests, ruins & pedestals
-    // without ever scrolling off into black space!
-    const worldW = LANE_W * this.scaleX;
-    const worldH = LANE_H * this.scaleY;
-
-    if (worldW <= this.viewW) {
-      effOffX = (this.viewW - worldW) * 0.5;
-    } else {
-      const minX = this.viewW - worldW;
-      const maxX = 0;
-      effOffX = Math.max(minX, Math.min(maxX, effOffX));
-    }
-
-    if (worldH <= this.viewH) {
-      effOffY = (this.viewH - worldH) * 0.5;
-    } else {
-      const minY = this.viewH - worldH;
-      const maxY = 0;
-      effOffY = Math.max(minY, Math.min(maxY, effOffY));
-    }
-
-    this.camPanX = effOffX - centerOffX;
-    this.camPanY = effOffY - centerOffY;
-    this.offsetX = effOffX;
-    this.offsetY = effOffY;
-  }
-
-  resize(camMode = 'lane') {
+  resize() {
     const parent = this.canvas.parentElement;
     if (!parent) return;
     const rect = parent.getBoundingClientRect();
@@ -189,57 +103,211 @@ export class GameRenderer {
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.max(1, Math.floor(rw * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(rh * this.dpr));
+    this.isPortrait = rw / rh < 1.1;
 
-    const aspect = rw / rh;
-    this.isPortrait = aspect < 1.15;
+    // Exact reference scales for Full World (all 10 arenas + Plaza), Single Lane, and Central Plaza
+    this.fullWorldScale = Math.min((rw - 12) / WORLD_W, (rh - 12) / WORLD_H);
+    this.laneFitScale = Math.min(rw / (LANE_W + 16), rh / (LANE_H + 14));
+    // Fits Hexagram + ALL 7 MEGA Pedestals (x = PLAZA_CORE_RECT.x + 255 .. + 1235 -> ~990px wide, 680px tall)
+    this.plazaFitScale = Math.min(rw / 1015, rh / 695);
 
-    if (this.isPortrait && camMode === 'lane') {
-      this.baseScaleX = rw / 720;
-      const targetScaleY = rh / 685;
-      this.baseScaleY = Math.max(this.baseScaleX, Math.min(this.baseScaleX * 1.5, targetScaleY));
-      this.baseOffsetX = rw * 0.5 - 640 * this.baseScaleX;
-      this.baseOffsetY = rh * 0.5 - 368 * this.baseScaleY;
-    } else if (this.isPortrait && camMode === 'plaza') {
-      // Balanced portrait plaza framing: fits Hexagram Boss (x=292..574) + ALL 7 MEGA Pedestals (x=900..1195) cleanly!
-      const s = rw / 985;
-      this.baseScaleX = s;
-      this.baseScaleY = Math.min(s * 1.24, rh / 640);
-      this.baseOffsetX = rw * 0.5 - 742 * this.baseScaleX;
-      this.baseOffsetY = rh * 0.5 - 360 * this.baseScaleY;
-    } else {
-      const sx = rw / LANE_W;
-      const sy = rh / LANE_H;
-      const s = Math.max(sx, sy) > Math.min(sx, sy) * 1.22 ? Math.min(sx, sy) : Math.max(sx, sy);
-      this.baseScaleX = s;
-      this.baseScaleY = s;
-      this.baseOffsetX = (rw - LANE_W * s) * 0.5;
-      this.baseOffsetY = (rh - LANE_H * s) * 0.5;
+    this.minScale = this.fullWorldScale * 0.94;
+    this.maxScale = Math.max(this.laneFitScale * 2.4, 1.45);
+
+    if (!this._initializedCamera) {
+      this._initializedCamera = true;
+      this.camX = LANE_RECTS[0].cx;
+      this.camY = LANE_RECTS[0].cy;
+      this.camScale = this.laneFitScale;
     }
-    this._syncEffectiveTransform();
+    this._clampCamera();
+  }
+
+  _clampCamera() {
+    this.camScale = Math.max(this.minScale, Math.min(this.maxScale, this.camScale));
+    const halfVisW = (this.viewW * 0.5) / this.camScale;
+    const halfVisH = (this.viewH * 0.5) / this.camScale;
+
+    if (halfVisW * 2 >= WORLD_W) {
+      this.camX = WORLD_W * 0.5;
+    } else {
+      const margin = 48;
+      this.camX = Math.max(halfVisW - margin, Math.min(WORLD_W - halfVisW + margin, this.camX));
+    }
+
+    if (halfVisH * 2 >= WORLD_H) {
+      this.camY = WORLD_H * 0.5;
+    } else {
+      const margin = 48;
+      this.camY = Math.max(halfVisH - margin, Math.min(WORLD_H - halfVisH + margin, this.camY));
+    }
+
+    this.scaleX = this.camScale;
+    this.scaleY = this.camScale;
+    this.offsetX = this.viewW * 0.5 - this.camX * this.camScale;
+    this.offsetY = this.viewH * 0.5 - this.camY * this.camScale;
+  }
+
+  focusLane(laneIdx, instant = false) {
+    const r = LANE_RECTS[Math.max(0, Math.min(9, laneIdx))] || LANE_RECTS[0];
+    const target = { x: r.cx, y: r.cy, scale: this.laneFitScale };
+    if (instant) {
+      this.glideTarget = null;
+      this.camX = target.x;
+      this.camY = target.y;
+      this.camScale = target.scale;
+      this._clampCamera();
+    } else {
+      this.glideTarget = target;
+    }
+  }
+
+  focusPlaza(instant = false) {
+    // Centered neatly across Hexagram Circle + 7 MEGA Pedestals inside PLAZA_CORE_RECT
+    const target = {
+      x: PLAZA_CORE_RECT.x + 742,
+      y: PLAZA_CORE_RECT.y + PLAZA_CORE_RECT.h * 0.5,
+      scale: this.plazaFitScale,
+    };
+    if (instant) {
+      this.glideTarget = null;
+      this.camX = target.x;
+      this.camY = target.y;
+      this.camScale = target.scale;
+      this._clampCamera();
+    } else {
+      this.glideTarget = target;
+    }
+  }
+
+  focusFullWorld(instant = false) {
+    const target = { x: WORLD_W * 0.5, y: WORLD_H * 0.5, scale: this.fullWorldScale };
+    if (instant) {
+      this.glideTarget = null;
+      this.camX = target.x;
+      this.camY = target.y;
+      this.camScale = target.scale;
+      this._clampCamera();
+    } else {
+      this.glideTarget = target;
+    }
+  }
+
+  focusWorldPoint(wx, wy, desiredScale = null, instant = false) {
+    const target = {
+      x: wx,
+      y: wy,
+      scale: desiredScale !== null ? Math.max(this.minScale, Math.min(this.maxScale, desiredScale)) : this.camScale,
+    };
+    if (instant) {
+      this.glideTarget = null;
+      this.camX = target.x;
+      this.camY = target.y;
+      this.camScale = target.scale;
+      this._clampCamera();
+    } else {
+      this.glideTarget = target;
+    }
+  }
+
+  // Smooth zoom around an exact screen cursor / 2-finger midpoint!
+  setZoomScale(nextScale, pivotClientX = null, pivotClientY = null) {
+    this.glideTarget = null;
+    const clamped = Math.max(this.minScale, Math.min(this.maxScale, nextScale));
+    if (Math.abs(clamped - this.camScale) < 0.0005) return this.camScale;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const px = pivotClientX !== null ? (pivotClientX - rect.left) : (this.viewW * 0.5);
+    const py = pivotClientY !== null ? (pivotClientY - rect.top) : (this.viewH * 0.5);
+
+    const worldX = (px - this.offsetX) / this.camScale;
+    const worldY = (py - this.offsetY) / this.camScale;
+
+    this.camScale = clamped;
+    this.camX = worldX - (px - this.viewW * 0.5) / this.camScale;
+    this.camY = worldY - (py - this.viewH * 0.5) / this.camScale;
+    this._clampCamera();
+    return this.camScale;
+  }
+
+  zoomByFactor(factor, pivotClientX = null, pivotClientY = null) {
+    return this.setZoomScale(this.camScale * factor, pivotClientX, pivotClientY);
+  }
+
+  panByScreenDelta(dx, dy) {
+    this.glideTarget = null;
+    this.camX -= dx / this.camScale;
+    this.camY -= dy / this.camScale;
+    this._clampCamera();
+  }
+
+  getZoomRatio() {
+    return this.camScale / Math.max(0.01, this.laneFitScale);
+  }
+
+  isNearFullWorld() {
+    return this.camScale <= this.fullWorldScale * 1.25;
+  }
+
+  getVisibleWorldBounds() {
+    const halfW = (this.viewW * 0.5) / this.camScale;
+    const halfH = (this.viewH * 0.5) / this.camScale;
+    return {
+      left: this.camX - halfW,
+      right: this.camX + halfW,
+      top: this.camY - halfH,
+      bottom: this.camY + halfH,
+    };
   }
 
   screenToWorld(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     return {
-      x: (clientX - rect.left - this.offsetX) / this.scaleX,
-      y: (clientY - rect.top - this.offsetY) / this.scaleY,
+      x: (clientX - rect.left - this.offsetX) / this.camScale,
+      y: (clientY - rect.top - this.offsetY) / this.camScale,
     };
   }
 
   worldToScreen(wx, wy) {
     return {
-      x: this.offsetX + wx * this.scaleX,
-      y: this.offsetY + wy * this.scaleY,
+      x: this.offsetX + wx * this.camScale,
+      y: this.offsetY + wy * this.camScale,
     };
+  }
+
+  // Determine what region the camera center is currently focused on (for smart HUD labels)
+  getFocusedZone() {
+    if (this.isNearFullWorld()) return { mode: 'overview', laneIdx: -1 };
+    for (const r of LANE_RECTS) {
+      if (this.camX >= r.x - 16 && this.camX <= r.x + r.w + 16 && this.camY >= r.y - 16 && this.camY <= r.y + r.h + 16) {
+        return { mode: 'lane', laneIdx: r.idx };
+      }
+    }
+    if (this.camY >= PLAZA_STRIP_RECT.y - 24 && this.camY <= PLAZA_STRIP_RECT.y + PLAZA_STRIP_RECT.h + 24) {
+      return { mode: 'plaza', laneIdx: -1 };
+    }
+    return { mode: 'overview', laneIdx: -1 };
   }
 
   render(sim, viewState, dt) {
     this.time += dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 24);
-    if (this._lastCamMode !== viewState.camMode) {
-      this._lastCamMode = viewState.camMode;
-      this.resetCameraView();
-      this.resize(viewState.camMode);
+
+    // Smooth camera glide animation
+    if (this.glideTarget) {
+      const k = 1 - Math.exp(-11 * Math.min(0.05, dt));
+      this.camX += (this.glideTarget.x - this.camX) * k;
+      this.camY += (this.glideTarget.y - this.camY) * k;
+      this.camScale += (this.glideTarget.scale - this.camScale) * k;
+      const done = Math.hypot(this.glideTarget.x - this.camX, this.glideTarget.y - this.camY) < 1.5
+        && Math.abs(this.glideTarget.scale - this.camScale) < 0.002;
+      if (done) {
+        this.camX = this.glideTarget.x;
+        this.camY = this.glideTarget.y;
+        this.camScale = this.glideTarget.scale;
+        this.glideTarget = null;
+      }
+      this._clampCamera();
     }
 
     const ctx = this.ctx;
@@ -249,34 +317,125 @@ export class GameRenderer {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    ctx.fillStyle = '#090e15';
+    // Deep dark obsidian abyss void outside the world map
+    ctx.fillStyle = '#070b11';
     ctx.fillRect(0, 0, cw, ch);
 
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     const sy = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
     ctx.translate(this.offsetX + sx, this.offsetY + sy);
-    ctx.scale(this.scaleX, this.scaleY);
+    ctx.scale(this.camScale, this.camScale);
 
-    if (viewState.camMode === 'plaza') {
-      this._renderPlaza(ctx, sim);
-    } else {
-      this._renderLane(ctx, sim, viewState.viewLaneIdx, viewState);
+    const vis = this.getVisibleWorldBounds();
+    const isOverview = this.camScale < this.laneFitScale * 0.48;
+
+    // 1. Unified World Continent Base & Glowing Conduits between Central Plaza & all 10 Arenas
+    this._drawWorldContinentBase(ctx, sim, vis);
+
+    // 2. Central Relic Plaza Strip (frustum-culled)
+    if (
+      vis.right >= PLAZA_STRIP_RECT.x - 40 && vis.left <= PLAZA_STRIP_RECT.x + PLAZA_STRIP_RECT.w + 40 &&
+      vis.bottom >= PLAZA_STRIP_RECT.y - 40 && vis.top <= PLAZA_STRIP_RECT.y + PLAZA_STRIP_RECT.h + 40
+    ) {
+      this._renderPlazaWorld(ctx, sim, isOverview);
     }
 
-    this._drawEmbers(ctx, dt);
+    // 3. All 10 Distinct-Biome Player Arenas (strictly frustum-culled for 60 FPS!)
+    for (let i = 0; i < 10; i++) {
+      const r = LANE_RECTS[i];
+      if (vis.right < r.x - 30 || vis.left > r.x + r.w + 30 || vis.bottom < r.y - 30 || vis.top > r.y + r.h + 30) {
+        continue;
+      }
+      ctx.save();
+      ctx.translate(r.x, r.y);
+      this._renderLane(ctx, sim, i, viewState, isOverview);
+      ctx.restore();
+    }
+
+    // 4. Wave 10+ Crimson Boss Invasion Energy Beams radiating from Central Hexagram into ALL alive arenas!
+    if (sim.bossInvasionPulse > 0) {
+      this._drawBossInvasionBeams(ctx, sim);
+    }
+
+    // 5. Hidden Mystic Egg rendered directly in Unified World Coordinates (subtle, NO spoiler!)
+    if (sim.mysticEgg && sim.mysticEgg.active) {
+      const ew = zoneLocalToWorld(sim.mysticEgg.zone, sim.mysticEgg.x, sim.mysticEgg.y);
+      if (ew.x >= vis.left - 40 && ew.x <= vis.right + 40 && ew.y >= vis.top - 40 && ew.y <= vis.bottom + 40) {
+        this._drawHiddenMysticEgg(ctx, ew.x, ew.y);
+      }
+    }
+
+    // 6. Subtle floating embers across visible world
+    if (!isOverview) {
+      this._drawEmbers(ctx, dt, vis);
+    }
+
     ctx.restore();
 
-    this._renderMinimap(sim, viewState);
+    this._renderMinimap(sim);
   }
 
-  _drawEmbers(ctx, dt) {
+  _drawWorldContinentBase(ctx, sim, vis) {
+    // Subtle dark slate continent border slab
+    ctx.fillStyle = '#0c121b';
+    ctx.fillRect(28, 28, WORLD_W - 56, WORLD_H - 56);
+    ctx.strokeStyle = 'rgba(214, 174, 92, 0.22)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(28, 28, WORLD_W - 56, WORLD_H - 56);
+
+    // Stone causeway bridges linking each of the 10 Arenas to Central Relic Plaza
+    const hasBoss = Boolean(sim.plazaBoss && sim.plazaBoss.alive);
+    for (let i = 0; i < 10; i++) {
+      const r = LANE_RECTS[i];
+      const bx = r.cx;
+      const by1 = r.row === 0 ? r.y + r.h : PLAZA_STRIP_RECT.y + PLAZA_STRIP_RECT.h;
+      const by2 = r.row === 0 ? PLAZA_STRIP_RECT.y : r.y;
+      ctx.fillStyle = '#182230';
+      ctx.fillRect(bx - 42, Math.min(by1, by2), 84, Math.abs(by2 - by1));
+      ctx.strokeStyle = hasBoss ? 'rgba(255, 77, 109, 0.48)' : 'rgba(114, 239, 221, 0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(bx, by1);
+      ctx.lineTo(bx, by2);
+      ctx.stroke();
+    }
+  }
+
+  _drawBossInvasionBeams(ctx, sim) {
+    const alpha = Math.min(1, sim.bossInvasionPulse / 1.4);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const p of sim.players) {
+      if (p.dead) continue;
+      const r = LANE_RECTS[p.idx];
+      const tx = r.x + LANE_W * 0.5;
+      const ty = r.y + ZONES.enemySpawnBottom - 6;
+      ctx.strokeStyle = `rgba(255, 59, 92, ${alpha * 0.72})`;
+      ctx.lineWidth = 8 * alpha;
+      ctx.beginPath();
+      ctx.moveTo(PLAZA_HEX_WORLD.x, PLAZA_HEX_WORLD.y);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 210, 140, ${alpha * 0.85})`;
+      ctx.lineWidth = 2.5 * alpha;
+      ctx.beginPath();
+      ctx.moveTo(PLAZA_HEX_WORLD.x, PLAZA_HEX_WORLD.y);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  _drawEmbers(ctx, dt, vis) {
     ctx.save();
     for (const e of this.embers) {
       e.x += e.vx * dt;
       e.y += e.vy * dt;
-      if (e.y < -10) { e.y = LANE_H + 10; e.x = Math.random() * LANE_W; }
-      if (e.x < -10) e.x = LANE_W + 10;
-      if (e.x > LANE_W + 10) e.x = -10;
+      if (e.y < 0) { e.y = WORLD_H; e.x = Math.random() * WORLD_W; }
+      if (e.x < 0) e.x = WORLD_W;
+      if (e.x > WORLD_W) e.x = 0;
+      if (e.x < vis.left || e.x > vis.right || e.y < vis.top || e.y > vis.bottom) continue;
       ctx.fillStyle = `rgba(255, 198, 102, ${e.a * (0.65 + Math.sin(this.time * 4 + e.x) * 0.35)})`;
       ctx.beginPath();
       ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
@@ -285,67 +444,61 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  _renderLane(ctx, sim, laneIdx, viewState) {
+  _renderLane(ctx, sim, laneIdx, viewState, isOverview) {
     const player = sim.players[laneIdx];
+    const biome = PLAYER_BIOMES[laneIdx] || PLAYER_BIOMES[0];
 
-    const bgImg = assets.getBg('lane');
+    // 1. Unique Painted Dark-Fantasy Biome Backdrop (10 distinct scenes!)
+    const bgImg = assets.getBiomeBg(laneIdx);
     if (bgImg) {
       ctx.drawImage(bgImg, 0, 0, LANE_W, LANE_H);
     } else {
-      ctx.fillStyle = '#142019';
+      ctx.fillStyle = biome.floorTint;
       ctx.fillRect(0, 0, LANE_W, LANE_H);
     }
 
-    // Flickering wall torch pools
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < ZONES.torches.length; i++) {
-      const t = ZONES.torches[i];
-      const flick = 0.88 + Math.sin(this.time * 10 + i * 2.3) * 0.12;
-      ctx.fillStyle = 'rgba(255, 150, 45, 0.14)';
-      ctx.beginPath();
-      ctx.arc(t.x, t.y, 44 * flick, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
+    // Crisp Colored Player Territory Border Frame
+    ctx.strokeStyle = laneIdx === 0 ? '#ffe066' : PLAYER_COLORS[laneIdx];
+    ctx.lineWidth = isOverview ? 8 : (laneIdx === 0 ? 4 : 2.5);
+    ctx.strokeRect(1.5, 1.5, LANE_W - 3, LANE_H - 3);
 
-    if (sim.phase === 'prep' && laneIdx === 0 && (viewState.draggingUid || viewState.selectedOwnedId)) {
-      const activeUid = viewState.draggingUid || viewState.selectedOwnedId;
-      const activeUnit = player.owned.find(o => o.uid === activeUid);
-      const activeDef = activeUnit ? UNITS[activeUnit.typeId] : null;
-      if (activeUnit && activeDef) {
-        this._drawFormationGuidance(ctx, activeUnit, activeDef, Boolean(viewState.draggingUid));
+    if (!isOverview) {
+      if (sim.phase === 'prep' && laneIdx === 0 && (viewState.draggingUid || viewState.selectedOwnedId)) {
+        const activeUid = viewState.draggingUid || viewState.selectedOwnedId;
+        const activeUnit = player.owned.find(o => o.uid === activeUid);
+        const activeDef = activeUnit ? UNITS[activeUnit.typeId] : null;
+        if (activeUnit && activeDef) {
+          this._drawFormationGuidance(ctx, activeUnit, activeDef, Boolean(viewState.draggingUid));
+        }
       }
+
+      this._drawDefenseWarningLine(ctx, sim.phase === 'battle', sim.wave >= sim.bossUnlockWave);
+
+      for (let i = 0; i < 2; i++) {
+        this._drawFinderRuneOverlay(ctx, ZONES.totems[i].x, ZONES.totems[i].y, player.finders[i], i + 1);
+      }
+
+      drawGroundDecals(ctx, player.vfx, this.time);
     }
-
-    this._drawDefenseWarningLine(ctx, sim.phase === 'battle');
-
-    for (let i = 0; i < 2; i++) {
-      this._drawFinderRuneOverlay(ctx, ZONES.totems[i].x, ZONES.totems[i].y, player.finders[i], i + 1);
-    }
-
-    this._drawHarvesters(ctx, player);
-    drawGroundDecals(ctx, player.vfx, this.time);
 
     // Depth-sorted Stationary Animated Wild Creatures in Upper Wild Pen
     const sortedWilds = [...player.wilds].sort((a, b) => a.y - b.y);
     for (const w of sortedWilds) {
-      const isSelected = viewState.selectedWildId === w.uid;
-      this._drawMonsterSprite(ctx, w, 'wild', isSelected, false);
+      const isSelected = laneIdx === 0 && viewState.selectedWildId === w.uid;
+      this._drawMonsterSprite(ctx, w, 'wild', isSelected, false, false, false, 1.0, isOverview);
     }
 
-    // Depth-sorted Battle Area Armies
+    // Depth-sorted Battle Courtyard Armies
     if (sim.phase === 'prep') {
       const sortedOwned = [...player.owned].sort((a, b) => a.y - b.y);
       for (const u of sortedOwned) {
-        const isSel = viewState.selectedOwnedId === u.uid;
-        const isDrag = viewState.draggingUid === u.uid;
+        const isSel = laneIdx === 0 && viewState.selectedOwnedId === u.uid;
+        const isDrag = laneIdx === 0 && viewState.draggingUid === u.uid;
         const uDef = UNITS[u.typeId];
         const nextId = uDef?.next?.[0];
-        const canEvolve = Boolean(laneIdx === 0 && nextId && UNITS[nextId] && player.gold >= UNITS[nextId].cost);
-        // STRICT PC RULE: canMega beacon ONLY shows when Lv.100 MAX AND matched on THIS WAVE's 7 MEGA Pedestals!
-        const canMega = Boolean(laneIdx === 0 && uDef?.isMaxNormal && sim.getMegaOfferForUnit(u.typeId));
-        this._drawMonsterSprite(ctx, u, 'ally', isSel, isDrag, canEvolve, canMega);
+        const canEvolve = Boolean(!isOverview && laneIdx === 0 && nextId && UNITS[nextId] && player.gold >= UNITS[nextId].cost);
+        const canMega = Boolean(!isOverview && laneIdx === 0 && uDef?.isMaxNormal && sim.getMegaOfferForUnit(u.typeId));
+        this._drawMonsterSprite(ctx, u, 'ally', isSel, isDrag, canEvolve, canMega, 1.0, isOverview);
       }
     } else {
       const actors = [
@@ -353,40 +506,80 @@ export class GameRenderer {
         ...player.enemies.map(u => ({ u, side: 'enemy' })),
       ].sort((a, b) => a.u.y - b.u.y);
       for (const item of actors) {
-        this._drawMonsterSprite(ctx, item.u, item.side, false, false);
+        const sc = item.u.isPlazaBoss ? 1.38 : 1.0;
+        this._drawMonsterSprite(ctx, item.u, item.side, false, false, false, false, sc, isOverview);
       }
     }
 
-    this._drawVfx(ctx, player);
-
-    // Hidden Mystic Egg (if secretly tucked in this lane — NO huge flashing spoiler banner!)
-    if (sim.mysticEgg && sim.mysticEgg.active && sim.mysticEgg.zone === `lane_${laneIdx}`) {
-      this._drawHiddenMysticEgg(ctx, sim.mysticEgg.x, sim.mysticEgg.y);
+    if (!isOverview) {
+      this._drawVfx(ctx, player);
+    } else if (sim.phase === 'battle') {
+      drawProjectiles(ctx, player.projectiles, this.time);
     }
+
+    // Top Territory & Biome Crest Header (extra large & readable when zoomed out to Full Map!)
+    this._drawArenaHeaderPlaque(ctx, player, biome, isOverview);
 
     if (player.dead) {
-      ctx.fillStyle = 'rgba(6, 9, 13, 0.62)';
+      ctx.fillStyle = 'rgba(6, 9, 13, 0.65)';
       ctx.fillRect(0, 0, LANE_W, LANE_H);
       ctx.fillStyle = '#ff6b6b';
-      ctx.font = '800 34px "Microsoft YaHei", sans-serif';
+      ctx.font = isOverview ? '900 44px "Microsoft YaHei", sans-serif' : '800 30px "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('防线崩溃 · 已淘汰 (DEAD)', LANE_W * 0.5, LANE_H * 0.52);
+      ctx.fillText('防线崩溃 · 已淘汰', LANE_W * 0.5, LANE_H * 0.52);
     }
+  }
+
+  _drawArenaHeaderPlaque(ctx, player, biome, isOverview) {
+    ctx.save();
+    if (isOverview) {
+      // Big clear scouting banner visible when viewing the entire 10-player map!
+      const bh = 66;
+      ctx.fillStyle = player.isHuman ? 'rgba(68, 42, 10, 0.92)' : 'rgba(9, 14, 22, 0.88)';
+      ctx.fillRect(10, 10, LANE_W - 20, bh);
+      ctx.strokeStyle = player.isHuman ? '#ffe066' : PLAYER_COLORS[player.idx];
+      ctx.lineWidth = 4;
+      ctx.strokeRect(10, 10, LANE_W - 20, bh);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = player.isHuman ? '#ffe066' : '#f1f5f9';
+      ctx.font = '900 28px "Microsoft YaHei", sans-serif';
+      ctx.fillText(`P${player.idx + 1} ${player.isHuman ? '★我方' : player.name} · ${biome.name}`, 24, 52);
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = player.dead ? '#ff6b6b' : '#7ef2a6';
+      ctx.font = '900 26px "Microsoft YaHei", sans-serif';
+      ctx.fillText(player.dead ? '☠淘汰' : `♥${player.lives} ⚔${player.owned.length}`, LANE_W - 24, 52);
+    } else {
+      // Sleek non-intrusive biome nameplate pinned right at top rim
+      const title = `P${player.idx + 1} ${player.isHuman ? '我方' : player.name} · ${biome.name}  ♥${player.lives}`;
+      ctx.font = '800 12px "Microsoft YaHei", sans-serif';
+      const tw = ctx.measureText(title).width + 22;
+      ctx.fillStyle = player.isHuman ? 'rgba(46, 26, 8, 0.88)' : 'rgba(9, 14, 22, 0.84)';
+      ctx.fillRect(LANE_W * 0.5 - tw * 0.5, 10, tw, 22);
+      ctx.strokeStyle = player.isHuman ? '#ffe066' : biome.accent;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(LANE_W * 0.5 - tw * 0.5, 10, tw, 22);
+      ctx.fillStyle = player.isHuman ? '#ffe066' : '#e2e8f0';
+      ctx.textAlign = 'center';
+      ctx.fillText(title, LANE_W * 0.5, 25);
+    }
+    ctx.restore();
   }
 
   _drawFormationGuidance(ctx, unit, def, isDragging) {
     const recRow = def.row || 'mid';
     const bands = [
-      { key: 'back',  y1: 398, y2: 452, label: '🏹 后排：远程输出 / 治疗辅助', color: '192, 132, 252' },
-      { key: 'mid',   y1: 454, y2: 508, label: '⚔ 中排：群攻雷网 / 刺客 / 光环', color: '251, 191, 36' },
-      { key: 'front', y1: 510, y2: 576, label: '🛡️ 前排：重甲肉盾 / 反冻冰凰 / 自爆', color: '96, 165, 250' },
+      { key: 'back',  y1: ZONES.rowBack.y1 - 6,  y2: ZONES.rowBack.y2 + 4,  label: '🏹 后排：远程输出 / 治疗辅助', color: '192, 132, 252' },
+      { key: 'mid',   y1: ZONES.rowMid.y1 - 4,   y2: ZONES.rowMid.y2 + 4,   label: '⚔ 中排：群攻雷网 / 刺客 / 光环', color: '251, 191, 36' },
+      { key: 'front', y1: ZONES.rowFront.y1 - 4, y2: ZONES.rowFront.y2 + 8, label: '🛡️ 前排：重甲肉盾 / 反冻冰凰 / 自爆', color: '96, 165, 250' },
     ];
     ctx.save();
     for (const b of bands) {
       const isRec = b.key === recRow;
       if (!isDragging && !isRec) continue;
-      ctx.fillStyle = `rgba(${b.color}, ${isRec ? 0.14 : 0.04})`;
-      ctx.strokeStyle = `rgba(${b.color}, ${isRec ? 0.65 : 0.22})`;
+      ctx.fillStyle = `rgba(${b.color}, ${isRec ? 0.15 : 0.04})`;
+      ctx.strokeStyle = `rgba(${b.color}, ${isRec ? 0.68 : 0.22})`;
       ctx.lineWidth = isRec ? 2 : 1;
       ctx.setLineDash(isRec ? [8, 5] : [4, 6]);
       ctx.fillRect(ZONES.battleLeft + 4, b.y1, ZONES.battleRight - ZONES.battleLeft - 8, b.y2 - b.y1);
@@ -426,9 +619,9 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  _drawDefenseWarningLine(ctx, inBattle) {
-    const y = ZONES.fenceY + 14;
-    const alpha = inBattle ? 0.68 + Math.sin(this.time * 7) * 0.24 : 0.32;
+  _drawDefenseWarningLine(ctx, inBattle, bossActive) {
+    const y = ZONES.battleTop - 4;
+    const alpha = inBattle ? 0.72 + Math.sin(this.time * 7) * 0.24 : 0.34;
     ctx.save();
     if (inBattle) {
       ctx.strokeStyle = `rgba(255, 56, 56, ${alpha * 0.32})`;
@@ -446,15 +639,17 @@ export class GameRenderer {
     ctx.stroke();
 
     const cx = LANE_W * 0.5;
+    const txt = bossActive ? '⚠ 漏怪-1 · 霸主突防重创 ⚠' : '⚠ 漏怪 -1 命 ⚠';
+    ctx.font = '800 10.5px "Microsoft YaHei", sans-serif';
+    const tw = ctx.measureText(txt).width + 18;
     ctx.fillStyle = 'rgba(24, 9, 11, 0.88)';
-    ctx.fillRect(cx - 58, y - 13, 116, 20);
+    ctx.fillRect(cx - tw * 0.5, y - 10, tw, 18);
     ctx.strokeStyle = inBattle ? '#ff6b6b' : 'rgba(198, 100, 90, 0.7)';
     ctx.lineWidth = 1.2;
-    ctx.strokeRect(cx - 58, y - 13, 116, 20);
+    ctx.strokeRect(cx - tw * 0.5, y - 10, tw, 18);
     ctx.fillStyle = '#ffb3b3';
-    ctx.font = '800 11px "Microsoft YaHei", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('⚠ 漏怪 -1 命 ⚠', cx, y + 1);
+    ctx.fillText(txt, cx, y + 3);
     ctx.restore();
   }
 
@@ -465,66 +660,30 @@ export class GameRenderer {
 
     ctx.save();
     const pulse = 0.65 + Math.sin(this.time * 3.5 + idx) * 0.25;
-    ctx.globalAlpha = 0.32 * pulse;
+    ctx.globalAlpha = 0.35 * pulse;
     ctx.fillStyle = el.color;
     ctx.beginPath();
-    ctx.arc(x, y - 14, 18, 0, Math.PI * 2);
+    ctx.arc(x, y, 16, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.globalAlpha = 1;
     ctx.fillStyle = el.color;
     ctx.beginPath();
-    ctx.arc(x, y - 14, 5.5, 0, Math.PI * 2);
+    ctx.arc(x, y, 5, 0, Math.PI * 2);
     ctx.fill();
 
     const txt = `搜寻${idx}: ${el.zh}`;
-    ctx.font = '700 10px "Microsoft YaHei", sans-serif';
-    const tw = ctx.measureText(txt).width + 12;
-    ctx.fillStyle = 'rgba(10, 15, 22, 0.85)';
-    ctx.fillRect(x - tw * 0.5, y + 16, tw, 15);
+    ctx.font = '700 9.5px "Microsoft YaHei", sans-serif';
+    const tw = ctx.measureText(txt).width + 10;
+    ctx.fillStyle = 'rgba(10, 15, 22, 0.86)';
+    ctx.fillRect(x - tw * 0.5, y - 28, tw, 14);
     ctx.strokeStyle = el.color;
     ctx.lineWidth = 1;
-    ctx.strokeRect(x - tw * 0.5, y + 16, tw, 15);
+    ctx.strokeRect(x - tw * 0.5, y - 28, tw, 14);
     ctx.fillStyle = '#eef4fc';
     ctx.textAlign = 'center';
-    ctx.fillText(txt, x, y + 27);
+    ctx.fillText(txt, x, y - 17.5);
     ctx.restore();
-  }
-
-  _drawHarvesters(ctx, player) {
-    if (player.harvesters <= 0) return;
-    const img = assets.getSprite('harvester_golem');
-    const aspectFixY = this.scaleX / Math.max(0.01, this.scaleY);
-    for (let i = 0; i < player.harvesters; i++) {
-      const hx = 1065 + (i % 2) * 58 + Math.sin(this.time * 2.5 + i) * 5;
-      const hy = 270 + Math.floor(i / 2) * 105;
-      const chop = Math.sin(this.time * 6.5 + i * 1.5) * 0.14;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(0,0,0,0.48)';
-      ctx.beginPath();
-      ctx.ellipse(hx, hy + 20, 18, 8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.translate(hx, hy);
-      ctx.scale(1, aspectFixY);
-      ctx.rotate(chop);
-      if (img) ctx.drawImage(img, -28, -32, 56, 56);
-      ctx.restore();
-
-      if (i === 0) {
-        ctx.save();
-        ctx.fillStyle = 'rgba(10, 22, 16, 0.86)';
-        ctx.fillRect(hx - 36, hy - 44, 72, 16);
-        ctx.strokeStyle = '#52d68a';
-        ctx.strokeRect(hx - 36, hy - 44, 72, 16);
-        ctx.fillStyle = '#8ff5bd';
-        ctx.font = '800 10px "Microsoft YaHei", sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(`采果工 ×${player.harvesters}`, hx, hy - 32);
-        ctx.restore();
-      }
-    }
   }
 
   // Ultra-smooth 60 FPS Mobile-Optimized Procedural 2D Skeletal/Mesh Deformation Engine!
@@ -751,7 +910,7 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  _drawMonsterSprite(ctx, u, side, isSelected, isDragging, canEvolve = false, canMega = false, scaleOverride = 1.0) {
+  _drawMonsterSprite(ctx, u, side, isSelected, isDragging, canEvolve = false, canMega = false, scaleOverride = 1.0, isOverview = false) {
     const def = UNITS[u.typeId];
     if (!def) return;
     const spKey = getSpriteKeyForUnit(def);
@@ -768,6 +927,26 @@ export class GameRenderer {
     const baseSize = isWild ? 52 : 60;
     const size = Math.round(baseSize * lvlScale);
     const half = size * 0.5;
+
+    // Fast 60 FPS LOD path when zoomed far out to Full World Overview (all 10 arenas visible!)
+    if (isOverview) {
+      if (u.isPlazaBoss || def.isMega) {
+        ctx.strokeStyle = u.isPlazaBoss ? '#ff3b5c' : '#ffe066';
+        ctx.lineWidth = u.isPlazaBoss ? 6 : 4;
+        ctx.beginPath();
+        ctx.arc(u.x, u.y, half * 0.72, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      if (img) {
+        ctx.drawImage(img, u.x - half, u.y - half, size, size);
+      } else {
+        ctx.fillStyle = atkEl.color;
+        ctx.beginPath();
+        ctx.arc(u.x, u.y, half * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return;
+    }
 
     const lungeX = u.lungeX || 0;
     const lungeY = u.lungeY || 0;
@@ -986,11 +1165,13 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  _drawVfx(ctx, laneOrRaid) {
-    drawProjectiles(ctx, laneOrRaid.projectiles, this.time);
-    drawForegroundVfx(ctx, laneOrRaid.vfx);
+  _drawVfx(ctx, laneOrEffects) {
+    if (laneOrEffects.projectiles) {
+      drawProjectiles(ctx, laneOrEffects.projectiles, this.time);
+    }
+    drawForegroundVfx(ctx, laneOrEffects.vfx);
 
-    for (const ft of laneOrRaid.floatTexts) {
+    for (const ft of laneOrEffects.floatTexts) {
       const alpha = Math.min(1, ft.life / 0.45);
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -1007,30 +1188,30 @@ export class GameRenderer {
 
   // Naturally-blended Hidden Mystic Egg ("抓这个蛋 需要玩家自己寻找" — subtle shimmer, ZERO giant neon billboard!)
   _drawHiddenMysticEgg(ctx, x, y) {
-    const aspectFixY = this.scaleX / Math.max(0.01, this.scaleY);
+    // Gentle scale floor when zoomed out so keen eyes scanning the entire 10-biome map can spot it without any cheat beacon!
+    const visBoost = Math.max(1.0, Math.min(2.25, 0.52 / Math.max(0.08, this.camScale)));
     const wobble = Math.sin(this.time * 4.5) * 0.08;
-    const shimmer = 0.22 + Math.sin(this.time * 3.2) * 0.14;
+    const shimmer = 0.24 + Math.sin(this.time * 3.2) * 0.15;
 
     ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(visBoost, visBoost);
+
     // Subtle soft ground shadow
     ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
     ctx.beginPath();
-    ctx.ellipse(x, y + 12, 13, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 12, 13, 6, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Gentle arcane shimmer halo (subtle enough that you genuinely need to scan with your eyes!)
+    // Gentle arcane shimmer halo
     ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = `rgba(255, 224, 120, ${shimmer})`;
     ctx.beginPath();
-    ctx.arc(x, y, 18, 0, Math.PI * 2);
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
 
-    // Hand-drawn speckled Mystic Spirit Egg (1:1 aspect-safe on portrait!)
-    ctx.translate(x, y);
-    ctx.scale(1, aspectFixY);
     ctx.rotate(wobble);
-
     const g = ctx.createRadialGradient(-4, -5, 2, 0, 0, 15);
     g.addColorStop(0, '#fff7d6');
     g.addColorStop(0.55, '#e8b954');
@@ -1043,7 +1224,6 @@ export class GameRenderer {
     ctx.fill();
     ctx.stroke();
 
-    // Mystic teal-violet rune spots on the eggshell
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath(); ctx.arc(-3.5, -2, 2.2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#c084fc';
@@ -1053,104 +1233,156 @@ export class GameRenderer {
     ctx.restore();
   }
 
-  _renderPlaza(ctx, sim) {
+  _renderPlazaWorld(ctx, sim, isOverview) {
+    const strip = PLAZA_STRIP_RECT;
+    const core = PLAZA_CORE_RECT;
+
+    // 1. Flanking Ancient Ruin Promenade Wings (left & right of the central painted Plaza)
+    ctx.save();
+    ctx.fillStyle = '#141c27';
+    ctx.fillRect(strip.x, strip.y, strip.w, strip.h);
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+    ctx.lineWidth = 1.5;
+    for (let gx = strip.x + 64; gx < strip.x + strip.w; gx += 96) {
+      if (gx > core.x && gx < core.x + core.w) continue;
+      ctx.beginPath();
+      ctx.moveTo(gx, strip.y + 16);
+      ctx.lineTo(gx, strip.y + strip.h - 16);
+      ctx.stroke();
+    }
+    for (let gy = strip.y + 85; gy < strip.y + strip.h; gy += 85) {
+      ctx.beginPath();
+      ctx.moveTo(strip.x + 16, gy);
+      ctx.lineTo(core.x - 8, gy);
+      ctx.moveTo(core.x + core.w + 8, gy);
+      ctx.lineTo(strip.x + strip.w - 16, gy);
+      ctx.stroke();
+    }
+
+    const conduitColor = sim.wave >= sim.bossUnlockWave ? 'rgba(255, 77, 109, 0.36)' : 'rgba(72, 202, 228, 0.24)';
+    ctx.strokeStyle = conduitColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(strip.x + 120, strip.y + strip.h * 0.5);
+    ctx.lineTo(core.x, strip.y + strip.h * 0.5);
+    ctx.moveTo(core.x + core.w, strip.y + strip.h * 0.5);
+    ctx.lineTo(strip.x + strip.w - 120, strip.y + strip.h * 0.5);
+    ctx.stroke();
+
+    const wingBraziers = [
+      { x: strip.x + 210, y: strip.y + 140 }, { x: strip.x + 210, y: strip.y + 540 },
+      { x: strip.x + 560, y: strip.y + 140 }, { x: strip.x + 560, y: strip.y + 540 },
+      { x: strip.x + strip.w - 560, y: strip.y + 140 }, { x: strip.x + strip.w - 560, y: strip.y + 540 },
+      { x: strip.x + strip.w - 210, y: strip.y + 140 }, { x: strip.x + strip.w - 210, y: strip.y + 540 },
+    ];
+    for (let i = 0; i < wingBraziers.length; i++) {
+      const b = wingBraziers[i];
+      ctx.fillStyle = '#243040';
+      ctx.beginPath(); ctx.arc(b.x, b.y, 18, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255, 165, 58, 0.85)';
+      ctx.beginPath(); ctx.arc(b.x, b.y, 7 + Math.sin(this.time * 7 + i) * 1.5, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.strokeStyle = 'rgba(214, 174, 92, 0.42)';
+    ctx.lineWidth = isOverview ? 6 : 3;
+    ctx.strokeRect(strip.x, strip.y, strip.w, strip.h);
+    ctx.restore();
+
+    // 2. Core Painted Central Plaza (assets/bg/bg_plaza.jpg)
     const bgImg = assets.getBg('plaza');
     if (bgImg) {
-      ctx.drawImage(bgImg, 0, 0, LANE_W, LANE_H);
+      ctx.drawImage(bgImg, core.x, core.y, core.w, core.h);
     } else {
-      ctx.fillStyle = '#181f28';
-      ctx.fillRect(0, 0, LANE_W, LANE_H);
+      ctx.fillStyle = '#18222e';
+      ctx.fillRect(core.x, core.y, core.w, core.h);
     }
+    ctx.strokeStyle = 'rgba(214, 174, 92, 0.52)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(core.x, core.y, core.w, core.h);
 
-    // 1. CENTRAL HEXAGRAM BOSS ARENA ("后期图片上这个区会刷出怪 一次比一次强"!)
-    const hx = PLAZA_HEX_CENTER.x;
-    const hy = PLAZA_HEX_CENTER.y;
-    drawGroundDecals(ctx, sim.plazaRaid.vfx, this.time);
+    // 3. CENTRAL HEXAGRAM BOSS SUMMONING SOURCE (Wave 10+ invades EVERY alive player's arena!)
+    const hx = PLAZA_HEX_WORLD.x;
+    const hy = PLAZA_HEX_WORLD.y;
+    drawGroundDecals(ctx, sim.plazaEffects.vfx, this.time);
 
-    if (!sim.plazaBoss) {
-      // Countdown inscription before Boss awakens
+    if (sim.wave < sim.bossUnlockWave || !sim.plazaBoss) {
+      const leftWaves = Math.max(1, sim.bossUnlockWave - sim.wave);
       ctx.save();
       const pulse = 0.55 + Math.sin(this.time * 3) * 0.2;
-      ctx.strokeStyle = `rgba(114, 239, 221, ${pulse * 0.5})`;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath();
-      ctx.ellipse(hx, hy, 122, 82, 0, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      const txt = `⚡ 遗迹魔窟 · 第 ${sim.bossUnlockWave} 波将刷出首领（一次比一次强）`;
-      ctx.font = '800 12px "Microsoft YaHei", sans-serif';
-      const tw = ctx.measureText(txt).width + 18;
-      ctx.fillStyle = 'rgba(10, 16, 26, 0.86)';
-      ctx.fillRect(hx - tw * 0.5, hy - 12, tw, 24);
-      ctx.strokeStyle = 'rgba(114, 239, 221, 0.65)';
-      ctx.strokeRect(hx - tw * 0.5, hy - 12, tw, 24);
-      ctx.fillStyle = '#a5f3fc';
-      ctx.textAlign = 'center';
-      ctx.fillText(txt, hx, hy + 4);
-      ctx.restore();
-    } else if (sim.plazaBoss.alive) {
-      const boss = sim.plazaBoss;
-      // Pulsing crimson-violet danger zone around the hexagram circle!
-      ctx.save();
-      const pulse = 1 + Math.sin(this.time * 4.5) * 0.04;
-      ctx.strokeStyle = 'rgba(255, 77, 109, 0.72)';
-      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = `rgba(114, 239, 221, ${pulse * 0.55})`;
+      ctx.lineWidth = isOverview ? 5 : 2.2;
       ctx.setLineDash([10, 6]);
       ctx.beginPath();
-      ctx.ellipse(hx, hy, 134 * pulse, 92 * pulse, 0, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 128, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      const txt = isOverview
+        ? `⚡ 魔窟封印 · 第${sim.bossUnlockWave}波降临全图`
+        : `⚡ 魔窟封印 · 第 ${sim.bossUnlockWave} 波起每波派霸主杀入全图战场（还剩 ${leftWaves} 波）`;
+      ctx.font = isOverview ? '900 28px "Microsoft YaHei", sans-serif' : '800 12px "Microsoft YaHei", sans-serif';
+      const tw = ctx.measureText(txt).width + (isOverview ? 30 : 20);
+      const th = isOverview ? 48 : 26;
+      ctx.fillStyle = 'rgba(10, 16, 26, 0.88)';
+      ctx.fillRect(hx - tw * 0.5, hy - th * 0.5, tw, th);
+      ctx.strokeStyle = 'rgba(114, 239, 221, 0.72)';
+      ctx.lineWidth = isOverview ? 3 : 1.4;
+      ctx.strokeRect(hx - tw * 0.5, hy - th * 0.5, tw, th);
+      ctx.fillStyle = '#a5f3fc';
+      ctx.textAlign = 'center';
+      ctx.fillText(txt, hx, hy + (isOverview ? 10 : 4));
+      ctx.restore();
+    } else {
+      const boss = sim.plazaBoss;
+      ctx.save();
+      const pulse = 1 + Math.sin(this.time * 4.5) * 0.05;
+      ctx.strokeStyle = 'rgba(255, 65, 95, 0.78)';
+      ctx.lineWidth = isOverview ? 6 : 3;
+      ctx.setLineDash([12, 6]);
+      ctx.beginPath();
+      ctx.arc(hx, hy, 134 * pulse, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
 
-      // Depth-sort raid allies + colossal Central Boss
-      const plazaActors = [
-        ...sim.plazaRaid.allies.map(a => ({ u: a, side: 'ally', sc: 1.0 })),
-        { u: boss, side: 'enemy', sc: 1.38 },
-      ].sort((a, b) => a.u.y - b.u.y);
-      for (const item of plazaActors) {
-        this._drawMonsterSprite(ctx, item.u, item.side, false, false, false, false, item.sc);
-      }
+      // Animated preview of this wave's invading World Boss standing inside the Hexagram Circle
+      this._drawMonsterSprite(ctx, {
+        typeId: boss.typeId,
+        x: hx,
+        y: hy - 12,
+        hp: boss.maxHp,
+        maxHp: boss.maxHp,
+        animSeed: boss.animSeed,
+        hitFlash: 0,
+        isPlazaBoss: true,
+        title: boss.title,
+        skipLabel: true,
+      }, 'enemy', false, false, false, false, 1.42, isOverview);
 
-      // Boss Raid CTA pill beneath the hexagram circle!
-      if (!sim.plazaRaid.active) {
-        const cta = `⚔ 点击霸主讨伐 · 奖 ${boss.goldReward}G + ${boss.berryReward}灵果`;
-        ctx.save();
-        ctx.font = '800 11px "Microsoft YaHei", sans-serif';
-        const tw = ctx.measureText(cta).width + 18;
-        ctx.fillStyle = 'rgba(66, 12, 24, 0.92)';
-        ctx.fillRect(hx - tw * 0.5, hy + 86, tw, 22);
-        ctx.strokeStyle = '#ff758f';
-        ctx.lineWidth = 1.4;
-        ctx.strokeRect(hx - tw * 0.5, hy + 86, tw, 22);
-        ctx.fillStyle = '#ffe5ec';
-        ctx.textAlign = 'center';
-        ctx.fillText(cta, hx, hy + 101);
-        ctx.restore();
-      }
-    } else {
-      const doneTxt = `🏆 已斩杀第 ${sim.plazaBossTier} 阶霸主 · 下波苏醒更强首领！`;
+      const statusLine = sim.phase === 'battle'
+        ? `🔥 已降临全部玩家战场 · 突防-${boss.leakLives}命 · 击杀+${boss.goldReward}G`
+        : `☠ 第${sim.wave}波首领·${boss.title} (HP ${boss.maxHp.toLocaleString()}) · 开波杀入全体赛道!`;
       ctx.save();
-      ctx.font = '800 12px "Microsoft YaHei", sans-serif';
-      const tw = ctx.measureText(doneTxt).width + 18;
-      ctx.fillStyle = 'rgba(18, 36, 26, 0.88)';
-      ctx.fillRect(hx - tw * 0.5, hy - 12, tw, 24);
-      ctx.strokeStyle = '#6ee7b7';
-      ctx.strokeRect(hx - tw * 0.5, hy - 12, tw, 24);
-      ctx.fillStyle = '#a7f3d0';
+      ctx.font = isOverview ? '900 24px "Microsoft YaHei", sans-serif' : '800 11.5px "Microsoft YaHei", sans-serif';
+      const tw = ctx.measureText(statusLine).width + (isOverview ? 26 : 18);
+      const th = isOverview ? 42 : 24;
+      ctx.fillStyle = 'rgba(66, 10, 22, 0.92)';
+      ctx.fillRect(hx - tw * 0.5, hy + 86, tw, th);
+      ctx.strokeStyle = '#ff6b81';
+      ctx.lineWidth = isOverview ? 3 : 1.5;
+      ctx.strokeRect(hx - tw * 0.5, hy + 86, tw, th);
+      ctx.fillStyle = '#ffe5ec';
       ctx.textAlign = 'center';
-      ctx.fillText(doneTxt, hx, hy + 4);
+      ctx.fillText(statusLine, hx, hy + 86 + (isOverview ? 29 : 16));
       ctx.restore();
     }
 
-    this._drawVfx(ctx, sim.plazaRaid);
-
-    // 2. 7 ROTATING MEGA EVOLUTION PEDESTALS ("特定的精灵升满 · 每波刷新 · 看到有的才能超级进化!")
+    // 4. 7 ROTATING MEGA EVOLUTION PEDESTALS
     if (sim.config.megaAltar && sim.megaOffers.length === 7) {
       for (let i = 0; i < 7; i++) {
         const offer = sim.megaOffers[i];
-        const ped = PLAZA_PEDESTALS[i];
+        const ped = PLAZA_PEDESTALS_WORLD[i];
         const megaDef = UNITS[offer.megaId];
         if (!megaDef) continue;
         const matched = Boolean(sim.findMaxedMatchForAltar(sim.human, offer.needId));
@@ -1158,7 +1390,7 @@ export class GameRenderer {
         if (matched) {
           ctx.save();
           ctx.strokeStyle = '#ffe066';
-          ctx.lineWidth = 2.6;
+          ctx.lineWidth = isOverview ? 5 : 2.6;
           ctx.beginPath();
           ctx.ellipse(ped.x, ped.y + 4, 42, 22, 0, 0, Math.PI * 2);
           ctx.stroke();
@@ -1174,113 +1406,133 @@ export class GameRenderer {
           animSeed: i * 1.4,
           hitFlash: 0,
           skipLabel: true,
-        }, 'wild', matched, false, false, false, 0.82);
+        }, 'wild', matched, false, false, false, 0.84, isOverview);
 
-        // Crisp 2-line pedestal plaque: Top = MEGA Name, Bottom = Required Lv.100 MAX unit (or Click to MEGA!)
-        const topTxt = `🌟${megaDef.name.replace('MEGA·', '')}`;
-        const botTxt = matched ? '⚡点击立即超进!' : `需满级:${offer.needName}`;
-        ctx.save();
-        ctx.font = '800 9.5px "Microsoft YaHei", sans-serif';
-        const tw = Math.max(ctx.measureText(topTxt).width, ctx.measureText(botTxt).width) + 12;
-        ctx.fillStyle = matched ? 'rgba(68, 18, 92, 0.94)' : 'rgba(9, 14, 22, 0.88)';
-        ctx.fillRect(ped.x - tw * 0.5, ped.y + 10, tw, 25);
-        ctx.strokeStyle = matched ? '#ffe066' : 'rgba(192, 132, 252, 0.55)';
-        ctx.lineWidth = matched ? 1.5 : 1;
-        ctx.strokeRect(ped.x - tw * 0.5, ped.y + 10, tw, 25);
-        ctx.textAlign = 'center';
-        ctx.fillStyle = '#ffe066';
-        ctx.fillText(topTxt, ped.x, ped.y + 20);
-        ctx.fillStyle = matched ? '#7ef2a6' : '#cbd5e1';
-        ctx.fillText(botTxt, ped.x, ped.y + 31);
-        ctx.restore();
+        if (!isOverview) {
+          const topTxt = `🌟${megaDef.name.replace('MEGA·', '')}`;
+          const botTxt = matched ? '⚡点击立即超进!' : `需满级:${offer.needName}`;
+          ctx.save();
+          ctx.font = '800 9.5px "Microsoft YaHei", sans-serif';
+          const tw = Math.max(ctx.measureText(topTxt).width, ctx.measureText(botTxt).width) + 12;
+          ctx.fillStyle = matched ? 'rgba(68, 18, 92, 0.94)' : 'rgba(9, 14, 22, 0.88)';
+          ctx.fillRect(ped.x - tw * 0.5, ped.y + 10, tw, 25);
+          ctx.strokeStyle = matched ? '#ffe066' : 'rgba(192, 132, 252, 0.55)';
+          ctx.lineWidth = matched ? 1.5 : 1;
+          ctx.strokeRect(ped.x - tw * 0.5, ped.y + 10, tw, 25);
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#ffe066';
+          ctx.fillText(topTxt, ped.x, ped.y + 20);
+          ctx.fillStyle = matched ? '#7ef2a6' : '#cbd5e1';
+          ctx.fillText(botTxt, ped.x, ped.y + 31);
+          ctx.restore();
+        }
       }
     }
 
-    // 3. Hidden Mystic Egg (if secretly tucked in Central Plaza — subtle, NO billboard!)
-    if (sim.mysticEgg && sim.mysticEgg.active && sim.mysticEgg.zone === 'plaza') {
-      this._drawHiddenMysticEgg(ctx, sim.mysticEgg.x, sim.mysticEgg.y);
+    if (isOverview) {
+      ctx.save();
+      ctx.font = '900 32px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(214, 174, 92, 0.55)';
+      ctx.fillText('✦ 遗迹西翼长廊 ✦', strip.x + (core.x - strip.x) * 0.5, strip.y + strip.h * 0.52);
+      ctx.fillStyle = '#ffe066';
+      ctx.fillText('🌟 7格超级进化祭坛', core.x + 1050, core.y + 92);
+      ctx.fillStyle = 'rgba(214, 174, 92, 0.55)';
+      ctx.fillText('✦ 远古秘境东翼 ✦', core.x + core.w + (strip.x + strip.w - (core.x + core.w)) * 0.5, strip.y + strip.h * 0.52);
+      ctx.restore();
     }
+
+    // 5. Plaza VFX & floating text (world coordinates!)
+    this._drawVfx(ctx, sim.plazaEffects);
   }
 
-  _renderMinimap(sim, viewState) {
+  _renderMinimap(sim) {
     const ctx = this.mmCtx;
     const W = this.mmCanvas.width;
     const H = this.mmCanvas.height;
 
-    ctx.fillStyle = '#0c141d';
+    ctx.fillStyle = '#090f17';
     ctx.fillRect(0, 0, W, H);
 
-    const laneW = 24;
-    const laneH = 44;
-    const gap = 4;
-    const startX = 7;
+    const sx = W / WORLD_W;
+    const sy = H / WORLD_H;
 
-    // Central Plaza
-    ctx.fillStyle = '#1b242e';
-    ctx.fillRect(6, 54, W - 12, 44);
-    ctx.fillStyle = sim.plazaBoss && sim.plazaBoss.alive ? '#6b182c' : '#294c34';
+    // Central Plaza strip
+    const ps = PLAZA_STRIP_RECT;
+    ctx.fillStyle = '#192330';
+    ctx.fillRect(ps.x * sx, ps.y * sy, ps.w * sx, ps.h * sy);
+
+    // Core Hexagram circle
+    ctx.fillStyle = sim.wave >= sim.bossUnlockWave ? '#7a1930' : '#234a3a';
     ctx.beginPath();
-    ctx.arc(W * 0.42, H * 0.5, 11, 0, Math.PI * 2);
+    ctx.arc(PLAZA_HEX_WORLD.x * sx, PLAZA_HEX_WORLD.y * sy, 8, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = sim.plazaBoss && sim.plazaBoss.alive ? '#ff99ac' : 'rgba(130, 200, 145, 0.78)';
-    ctx.font = '800 8px sans-serif';
+    ctx.fillStyle = sim.wave >= sim.bossUnlockWave ? '#ff99ac' : 'rgba(130, 220, 175, 0.85)';
+    ctx.font = '800 7px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(sim.plazaBoss && sim.plazaBoss.alive ? 'BOSS' : 'PLAZA', W * 0.42, H * 0.5 + 3);
+    ctx.fillText(sim.wave >= sim.bossUnlockWave ? 'BOSS' : '法阵', PLAZA_HEX_WORLD.x * sx, PLAZA_HEX_WORLD.y * sy + 2.5);
 
-    // Right 7-Pedestal MEGA Altar
+    // 7-Pedestal MEGA Altar badge
+    const altarX = (PLAZA_CORE_RECT.x + 920) * sx;
+    const altarY = (PLAZA_CORE_RECT.y + 80) * sy;
     ctx.fillStyle = '#3b1c5a';
-    ctx.fillRect(W - 26, 57, 19, 38);
+    ctx.fillRect(altarX, altarY, 17, 28);
     ctx.strokeStyle = '#ffe066';
     ctx.lineWidth = 1;
-    ctx.strokeRect(W - 26, 57, 19, 38);
+    ctx.strokeRect(altarX, altarY, 17, 28);
     ctx.fillStyle = '#ffe066';
     ctx.font = '800 7px sans-serif';
-    ctx.fillText('超进', W - 16.5, 79);
+    ctx.fillText('超进', altarX + 8.5, altarY + 17);
 
-    // 10 lanes (NO Egg spoiler dot — player must scout lanes & Plaza manually!)
+    // 10 Distinct-Biome Player Arenas (NO egg spoiler dot — player must scan manually!)
     for (let i = 0; i < 10; i++) {
-      const col = i % 5;
-      const isTop = i < 5;
-      const lx = startX + col * (laneW + gap);
-      const ly = isTop ? 6 : H - laneH - 6;
+      const r = LANE_RECTS[i];
       const p = sim.players[i];
+      const biome = PLAYER_BIOMES[i];
+      const lx = r.x * sx;
+      const ly = r.y * sy;
+      const lw = r.w * sx;
+      const lh = r.h * sy;
 
-      ctx.fillStyle = p.dead ? '#1a1e24' : '#1b3022';
-      ctx.fillRect(lx, ly, laneW, laneH);
-      ctx.strokeStyle = (viewState.camMode === 'lane' && viewState.viewLaneIdx === i) ? '#ffe082' : PLAYER_COLORS[i];
-      ctx.lineWidth = (viewState.camMode === 'lane' && viewState.viewLaneIdx === i) ? 2 : 1;
-      ctx.strokeRect(lx, ly, laneW, laneH);
+      ctx.fillStyle = p.dead ? '#1a1e24' : biome.floorTint;
+      ctx.fillRect(lx, ly, lw, lh);
+      ctx.strokeStyle = p.isHuman ? '#ffe066' : PLAYER_COLORS[i];
+      ctx.lineWidth = p.isHuman ? 1.5 : 1;
+      ctx.strokeRect(lx, ly, lw, lh);
 
       if (!p.dead) {
         ctx.fillStyle = PLAYER_COLORS[i];
         const allyUnits = sim.phase === 'battle' ? p.clones : p.owned;
-        for (let k = 0; k < Math.min(20, allyUnits.length); k++) {
+        for (let k = 0; k < Math.min(18, allyUnits.length); k++) {
           const u = allyUnits[k];
-          const dx = lx + ((u.x - ZONES.battleLeft) / (ZONES.battleRight - ZONES.battleLeft)) * (laneW - 4) + 2;
-          const dy = ly + ((u.y - ZONES.wildTop) / (ZONES.battleBottom - ZONES.wildTop)) * (laneH - 4) + 2;
-          ctx.fillRect(dx, dy, 2, 2);
+          ctx.fillRect((r.x + u.x) * sx, (r.y + u.y) * sy, 1.8, 1.8);
         }
         ctx.fillStyle = '#ff4d4d';
-        for (let k = 0; k < Math.min(20, p.enemies.length); k++) {
+        for (let k = 0; k < Math.min(18, p.enemies.length); k++) {
           const u = p.enemies[k];
-          const dx = lx + ((u.x - ZONES.battleLeft) / (ZONES.battleRight - ZONES.battleLeft)) * (laneW - 4) + 2;
-          const dy = ly + ((u.y - ZONES.wildTop) / (ZONES.battleBottom - ZONES.wildTop)) * (laneH - 4) + 2;
-          ctx.fillRect(dx, dy, 2, 2);
+          const sz = u.isPlazaBoss ? 3.2 : 1.8;
+          ctx.fillRect((r.x + u.x) * sx - sz * 0.5, (r.y + u.y) * sy - sz * 0.5, sz, sz);
         }
       }
     }
 
-    if (viewState.camMode === 'plaza') {
-      ctx.strokeStyle = '#ffe082';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(6, 54, W - 12, 44);
-    }
+    // LIVE WHITE RTS VIEWPORT CAMERA FRAME showing exact visible rectangle on the full map!
+    const vis = this.getVisibleWorldBounds();
+    const vx = Math.max(1, vis.left * sx);
+    const vy = Math.max(1, vis.top * sy);
+    const vw = Math.min(W - vx - 1, (vis.right - vis.left) * sx);
+    const vh = Math.min(H - vy - 1, (vis.bottom - vis.top) * sy);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(vx, vy, Math.max(8, vw), Math.max(8, vh));
   }
 
-  minimapClickToTarget(mx, my) {
-    if (my >= 52 && my <= 100) return { camMode: 'plaza' };
-    const col = Math.max(0, Math.min(4, Math.floor((mx - 5) / 28)));
-    const isTop = my < 52;
-    return { camMode: 'lane', viewLaneIdx: isTop ? col : 5 + col };
+  minimapClickToWorld(mx, my) {
+    const W = this.mmCanvas.width;
+    const H = this.mmCanvas.height;
+    return {
+      x: (mx / W) * WORLD_W,
+      y: (my / H) * WORLD_H,
+    };
   }
 }

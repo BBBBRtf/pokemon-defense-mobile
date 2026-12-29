@@ -1502,7 +1502,7 @@ html, body {
 .zoom-controls {
   position: absolute;
   right: 10px;
-  bottom: 12px;
+  bottom: 60px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -1528,20 +1528,19 @@ html, body {
   color: var(--text-mid);
   height: 24px;
 }
-.zoom-btn:active { transform: scale(0.93); }
-
-.boss-raid-btn {
-  padding: 5px 10px;
-  border-radius: 6px;
-  border: 1px solid #ff8fa3;
-  background: linear-gradient(180deg, #b91c40, #690c24);
-  color: #fff0f3;
-  font-size: 11px;
-  font-weight: 900;
-  cursor: pointer;
-  white-space: nowrap;
+.zoom-btn.zoom-world-btn {
+  font-size: 10px;
+  height: 26px;
+  color: #72efdd;
+  border-color: rgba(114, 239, 221, 0.5);
+  background: rgba(12, 34, 42, 0.88);
 }
-.boss-raid-btn:active { transform: scale(0.95); }
+.zoom-btn.zoom-world-btn.active {
+  color: #09131c;
+  background: #72efdd;
+  border-color: #a5f3fc;
+}
+.zoom-btn:active { transform: scale(0.93); }
 
 .nav-action-btn.mega-nav {
   border-color: rgba(192, 132, 252, 0.55);
@@ -1552,6 +1551,11 @@ html, body {
   border-color: #ff6b81;
   background: linear-gradient(180deg, #5e1424 0%, #260911 100%);
   color: #ffe5ec;
+}
+.nav-action-btn.overview-nav.active {
+  border-color: #72efdd;
+  background: linear-gradient(180deg, #13444f 0%, #0a1f28 100%);
+  color: #ccfbf1;
 }
 
 .altar-hot-tag {

@@ -2,22 +2,25 @@ import {
   ELEMENTS,
   ELEMENT_CYCLE,
   ROW_INFO,
-  BERRY_TECH_TYPES,
   CODEX_FAMILIES,
   UNITS,
 } from './data/creatures.js';
 import {
   GameRenderer,
   ZONES,
-  PLAZA_PEDESTALS,
-  PLAZA_HEX_CENTER,
+  PLAYER_BIOMES,
+  LANE_RECTS,
+  PLAZA_PEDESTALS_WORLD,
+  PLAZA_HEX_WORLD,
   PLAYER_COLORS,
+  zoneLocalToWorld,
 } from './engine/renderer.js';
+import { worldPointToZone } from './engine/world_layout.js';
 import { GameSimulation } from './engine/simulation.js';
 import { assets, getSpriteUrlForUnit } from './engine/assets.js';
 import { sfx } from './engine/audio.js';
 
-// Preload all 3 dark-fantasy backdrops & 60 original 3D sprites
+// Preload all 10 distinct dark-fantasy biome scenes, Central Plaza & 60 original 3D sprites
 assets.preload();
 
 function initTelegramMiniApp() {
@@ -37,16 +40,16 @@ function initTelegramMiniApp() {
 }
 
 const LOBBY_NAMES = [
-  { name: '我方', role: 'P1 你的赛道', me: true },
-  { name: '暗影猎手', role: 'P2 右邻' },
-  { name: '雷霆领主', role: 'P3 AI' },
-  { name: '霜寒领主', role: 'P4 AI' },
-  { name: '炎魔战神', role: 'P5 AI' },
-  { name: '虚空行者', role: 'P6 AI' },
-  { name: '苍龙骑士', role: 'P7 AI' },
-  { name: '深渊术士', role: 'P8 AI' },
-  { name: '苍翠贤者', role: 'P9 AI' },
-  { name: '血刃统帅', role: 'P10 左邻' },
+  { name: '我方', role: 'P1 熔岩黑曜域', me: true },
+  { name: '暗影猎手', role: 'P2 极地冰川殿' },
+  { name: '雷霆领主', role: 'P3 幽翠古林遗' },
+  { name: '霜寒领主', role: 'P4 虚空星渊坛' },
+  { name: '炎魔战神', role: 'P5 黄金沙漠庙' },
+  { name: '虚空行者', role: 'P6 绯枫秋壑寨' },
+  { name: '苍龙骑士', role: 'P7 腐毒沼泽窟' },
+  { name: '深渊术士', role: 'P8 樱岚晶窟境' },
+  { name: '苍翠贤者', role: 'P9 钢铁雷霆堡' },
+  { name: '血刃统帅', role: 'P10 沧溟珊瑚宫' },
 ];
 
 const MODE_LABELS = {
@@ -63,9 +66,9 @@ const PACE_LABELS = {
 };
 
 const MODE_SUMMARIES = {
-  fast_duel: '极速决斗 · 初始2500金 · 16~24G全场可抓 · 第4波霸主苏醒 · 3%利息',
-  duel:      '标准决斗 · 初始650金 · 15野生 · 第5波霸主苏醒 · 5%利息',
-  survival:  '无尽生存 · 初始850金 · 25野生 · 10%高额利息 · 极限扛波',
+  fast_duel: '极速决斗 · 初始2500金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 3%利息',
+  duel:      '标准决斗 · 初始650金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 5%利息',
+  survival:  '无尽生存 · 初始850金 · 25野生 · 第10波起每波霸主强袭 · 10%高额利息',
 };
 
 const lobbyConfig = {
@@ -82,12 +85,9 @@ let renderer = null;
 let rafId = null;
 let lastTs = 0;
 let broadcastTimeout = null;
-let activeBerryEl = 'fire';
 let activeCodexFilter = 'all';
 
 const viewState = {
-  camMode: 'lane',
-  viewLaneIdx: 0,
   selectedWildId: null,
   selectedOwnedId: null,
   draggingUid: null,
@@ -286,8 +286,6 @@ function startMatch() {
   hideWildPopup();
   $('minimap-panel').classList.remove('open');
 
-  viewState.camMode = 'lane';
-  viewState.viewLaneIdx = 0;
   viewState.selectedWildId = null;
   viewState.selectedOwnedId = null;
   viewState.draggingUid = null;
@@ -308,15 +306,19 @@ function startMatch() {
 
   if (!renderer) {
     renderer = new GameRenderer($('game-canvas'), $('minimap-canvas'));
-    window.addEventListener('resize', () => renderer && renderer.resize(viewState.camMode));
+    window.addEventListener('resize', () => {
+      if (renderer) {
+        renderer.resize();
+        syncCameraUi();
+      }
+    });
     wireGameControls();
-  } else {
-    renderer.resetCameraView();
   }
   requestAnimationFrame(() => {
     if (renderer) {
-      renderer.resize(viewState.camMode);
-      updateZoomIndicator();
+      renderer.resize();
+      renderer.focusLane(0, true);
+      syncCameraUi();
     }
   });
 
@@ -331,6 +333,7 @@ function startMatch() {
   rafId = requestAnimationFrame(gameLoop);
 }
 
+let _camUiAccum = 0;
 function gameLoop(ts) {
   const dt = Math.min(0.05, (ts - lastTs) / 1000);
   lastTs = ts;
@@ -338,28 +341,97 @@ function gameLoop(ts) {
     sim.update(dt);
     renderer.render(sim, viewState, dt);
     updateRealtimeClock();
+    _camUiAccum += dt;
+    if (_camUiAccum >= 0.14) {
+      _camUiAccum = 0;
+      syncCameraUi();
+    }
   }
   rafId = requestAnimationFrame(gameLoop);
 }
 
 function updateRealtimeClock() {
-  if (!sim) return;
+  if (!sim || !renderer) return;
   const sec = Math.max(0, Math.ceil(sim.timer));
   const mm = String(Math.floor(sec / 60)).padStart(2, '0');
   const ss = String(sec % 60).padStart(2, '0');
   $('hud-timer').textContent = `${mm}:${ss}`;
 
-  if (viewState.selectedWildId && viewState.camMode === 'lane' && viewState.viewLaneIdx === 0) {
-    const w = sim.human.wilds.find(x => x.uid === viewState.selectedWildId);
-    if (!w) hideWildPopup();
-    else positionWildPopup(w);
+  if (viewState.selectedWildId) {
+    if (renderer.isNearFullWorld()) {
+      hideWildPopup();
+    } else {
+      const w = sim.human.wilds.find(x => x.uid === viewState.selectedWildId);
+      if (!w) hideWildPopup();
+      else positionWildPopup(w);
+    }
   }
 }
 
-function updateZoomIndicator() {
-  const btn = $('btn-zoom-reset');
-  if (btn && renderer) {
-    btn.textContent = `${renderer.camZoom.toFixed(1)}×`;
+function syncCameraUi() {
+  if (!sim || !renderer) return;
+  const isOverview = renderer.isNearFullWorld();
+  const focus = renderer.getFocusedZone();
+  const ratio = renderer.getZoomRatio();
+
+  const zoomValBtn = $('btn-zoom-reset');
+  if (zoomValBtn) {
+    zoomValBtn.textContent = isOverview ? '全图' : `${ratio.toFixed(1)}×`;
+  }
+  const zoomWorldBtn = $('btn-zoom-world');
+  if (zoomWorldBtn) {
+    zoomWorldBtn.classList.toggle('active', isOverview);
+    zoomWorldBtn.textContent = isOverview ? '我方' : '全图';
+  }
+  const ovNav = $('btn-world-overview');
+  if (ovNav) {
+    ovNav.classList.toggle('active', isOverview);
+    $('overview-nav-label').textContent = isOverview ? '回我方' : '全图总览';
+  }
+
+  const bossActive = sim.wave >= sim.bossUnlockWave && Boolean(sim.plazaBoss);
+  const plazaBtn = $('btn-goto-plaza');
+  if (plazaBtn) {
+    plazaBtn.classList.toggle('boss-live', bossActive);
+    $('plaza-nav-label').textContent = focus.mode === 'plaza'
+      ? '回我方'
+      : (bossActive ? '广场·霸主!' : '中央广场');
+  }
+
+  const leftIdx = sim.getLeftNeighborIdx(0);
+  $('btn-cam-home').classList.toggle('active', focus.mode === 'lane' && focus.laneIdx === 0);
+  $('btn-cam-left').classList.toggle('active', focus.mode === 'lane' && focus.laneIdx === leftIdx);
+  $('btn-cam-plaza').classList.toggle('active', focus.mode === 'plaza');
+  $('btn-cam-world').classList.toggle('active', isOverview);
+
+  const onHomeLane = focus.mode === 'lane' && focus.laneIdx === 0 && !isOverview;
+  const spectateBanner = $('spectate-banner');
+  spectateBanner.classList.toggle('hidden', onHomeLane);
+  if (!onHomeLane) {
+    if (isOverview) {
+      $('spectate-text').textContent = '🗺 全图总览 · 点赛道进入 / 双指缩放寻蛋';
+    } else if (focus.mode === 'plaza') {
+      $('spectate-text').textContent = bossActive
+        ? `☠ 第${sim.wave}波魔窟首领【${sim.plazaBoss.title}】· 开波降临全部玩家战场`
+        : `中央遗迹广场 · 7格超进祭坛 & 第${sim.bossUnlockWave}波魔窟`;
+    } else {
+      const vp = sim.players[focus.laneIdx] || sim.human;
+      const rightIdx = sim.getRightNeighborIdx(0);
+      const rel = vp.idx === leftIdx ? '(左邻攻我)' : (vp.idx === rightIdx ? '(右邻目标)' : '');
+      $('spectate-text').textContent = `侦察 P${vp.idx + 1} ${vp.name} · ${vp.biome.name} ${rel} · 兵力${vp.owned.length}`;
+    }
+  }
+
+  // Catch-All quick button when P0 lane is visible during prep
+  const catchAllBtn = $('btn-catch-all');
+  if (catchAllBtn) {
+    const summary = onHomeLane && sim.phase === 'prep' ? sim.getCatchAllSummary() : { count: 0, totalCost: 0 };
+    if (summary.count > 0) {
+      catchAllBtn.textContent = `⚡ 全抓${summary.count}只 (${summary.totalCost}G)`;
+      catchAllBtn.classList.remove('hidden');
+    } else {
+      catchAllBtn.classList.add('hidden');
+    }
   }
 }
 
@@ -377,7 +449,6 @@ function syncAllHud() {
 
   $('res-lives').textContent = h.lives;
   $('res-gold').textContent = h.gold.toLocaleString();
-  $('res-berry').textContent = h.berry.toLocaleString();
   $('res-legend').textContent = h.hasLegendary ? '1/1' : '0/1';
 
   const aliveRank = 1 + sim.players.filter(p => !p.dead && p.lives > h.lives).length;
@@ -410,66 +481,11 @@ function syncAllHud() {
     altarBadge.classList.toggle('hidden', altarReady === 0 || !sim.config.megaAltar);
   }
 
-  // Plaza nav button lights up gently when Central Hexagram Boss is alive (NO Egg spoiler!)
-  const bossAlive = Boolean(sim.plazaBoss && sim.plazaBoss.alive);
-  const plazaBtn = $('btn-goto-plaza');
-  if (plazaBtn) {
-    plazaBtn.classList.toggle('boss-live', bossAlive);
-    $('plaza-nav-label').textContent = viewState.camMode === 'plaza'
-      ? '回我方'
-      : (bossAlive ? '广场·霸主!' : '中央广场');
-  }
-
-  // Floating "一键全抓" button during Prep on human lane
-  const catchAllBtn = $('btn-catch-all');
-  if (catchAllBtn) {
-    const onHomeLane = viewState.camMode === 'lane' && viewState.viewLaneIdx === 0;
-    const summary = onHomeLane && sim.phase === 'prep' ? sim.getCatchAllSummary() : { count: 0, totalCost: 0 };
-    if (summary.count > 0) {
-      catchAllBtn.textContent = `⚡ 全抓${summary.count}只 (${summary.totalCost}G)`;
-      catchAllBtn.classList.remove('hidden');
-    } else {
-      catchAllBtn.classList.add('hidden');
-    }
-  }
-
-  const leftIdx = sim.getLeftNeighborIdx(0);
-  const rightIdx = sim.getRightNeighborIdx(0);
-  $('btn-cam-home').classList.toggle('active', viewState.camMode === 'lane' && viewState.viewLaneIdx === 0);
-  $('btn-cam-left').classList.toggle('active', viewState.camMode === 'lane' && viewState.viewLaneIdx === leftIdx);
-  $('btn-cam-right').classList.toggle('active', viewState.camMode === 'lane' && viewState.viewLaneIdx === rightIdx);
-  $('btn-cam-plaza').classList.toggle('active', viewState.camMode === 'plaza');
-
-  const spectating = viewState.camMode === 'plaza' || viewState.viewLaneIdx !== 0;
-  $('spectate-banner').classList.toggle('hidden', !spectating);
-  const raidBtn = $('btn-raid-plaza-boss');
-  if (spectating) {
-    if (viewState.camMode === 'plaza') {
-      if (bossAlive) {
-        const b = sim.plazaBoss;
-        $('spectate-text').textContent = sim.plazaRaid.active
-          ? `⚔ 讨伐中：${b.title} (${Math.round((b.hp / b.maxHp) * 100)}%)`
-          : `☠ 遗迹霸主：${b.title} · 奖${b.goldReward}G`;
-        raidBtn.classList.toggle('hidden', sim.plazaRaid.active);
-      } else {
-        $('spectate-text').textContent = '中央遗迹广场 · 7格超进祭坛 & 霸主魔窟';
-        raidBtn.classList.add('hidden');
-      }
-    } else {
-      const vp = sim.players[viewState.viewLaneIdx];
-      const rel = vp.idx === leftIdx ? '(左邻攻我)' : (vp.idx === rightIdx ? '(右邻目标)' : '');
-      $('spectate-text').textContent = `侦察 P${vp.idx + 1} ${vp.name} ${rel} · 兵力${vp.owned.length}`;
-      raidBtn.classList.add('hidden');
-    }
-  } else {
-    raidBtn.classList.add('hidden');
-  }
-
+  syncCameraUi();
   renderSelectedUnitBar();
 
   if (!$('drawer-army').classList.contains('hidden')) renderArmySheet();
   if (!$('drawer-altar').classList.contains('hidden')) renderAltarSheet();
-  if (!$('drawer-berry').classList.contains('hidden')) renderBerrySheet();
   if (!$('drawer-finder').classList.contains('hidden')) renderFinderSheet();
   if (!$('drawer-scoreboard').classList.contains('hidden')) renderScoreboardSheet();
 }
@@ -478,7 +494,7 @@ function renderSelectedUnitBar() {
   const navView = $('bottom-nav-view');
   const unitView = $('unit-selected-view');
 
-  if (!viewState.selectedOwnedId || viewState.camMode !== 'lane' || viewState.viewLaneIdx !== 0) {
+  if (!viewState.selectedOwnedId) {
     navView.classList.remove('hidden');
     unitView.classList.add('hidden');
     return;
@@ -513,7 +529,6 @@ function renderSelectedUnitBar() {
     doneTag.textContent = '🌟 MEGA终极形态';
     actCol.appendChild(doneTag);
   } else if (def.isMaxNormal && def.megaId) {
-    // STRICT PC RULE: Must BOTH be Lv.100 MAX AND currently refreshed on THIS WAVE's 7-Pedestal MEGA Altar!
     const activeOffer = sim.getMegaOfferForUnit(def.id);
     if (activeOffer) {
       const btnMega = document.createElement('button');
@@ -551,7 +566,6 @@ function renderSelectedUnitBar() {
         actCol.appendChild(btnMax);
       }
     }
-    // Highlight if this unit's Lv.100 form IS on this wave's 7-pedestal Altar!
     const familyOnAltar = sim.megaOffers.some(o => o.needId === def.familyMaxId);
     if (familyOnAltar) {
       const btnHot = document.createElement('button');
@@ -568,7 +582,7 @@ function renderSelectedUnitBar() {
   btnSell.disabled = sim.phase === 'battle';
   btnSell.textContent = `卖+${sellGold}`;
   btnSell.addEventListener('click', () => {
-    sim.sellOwned(u.uid, false);
+    sim.sellOwned(u.uid);
     viewState.selectedOwnedId = null;
     syncAllHud();
   });
@@ -577,8 +591,8 @@ function renderSelectedUnitBar() {
 
 // ==================== 4. BOTTOM SHEETS ====================
 
-const SHEET_IDS = ['drawer-army', 'drawer-altar', 'drawer-berry', 'drawer-finder', 'drawer-scoreboard', 'drawer-menu'];
-const NAV_BTN_IDS = ['btn-open-army', 'btn-open-altar', 'btn-open-berry', 'btn-open-finder'];
+const SHEET_IDS = ['drawer-army', 'drawer-altar', 'drawer-finder', 'drawer-scoreboard', 'drawer-menu'];
+const NAV_BTN_IDS = ['btn-open-army', 'btn-open-altar', 'btn-open-finder'];
 
 function closeAllSheets() {
   SHEET_IDS.forEach(id => $(id).classList.add('hidden'));
@@ -745,52 +759,6 @@ function renderAltarSheet() {
   });
 }
 
-function renderBerrySheet() {
-  const h = sim.human;
-  $('berry-harvester-count').textContent = `${h.harvesters} / 6`;
-  const hireBtn = $('btn-hire-harvester');
-  hireBtn.disabled = h.harvesters >= 6 || h.gold < 400;
-  hireBtn.textContent = h.harvesters >= 6 ? '已满编' : '雇佣 (400G)';
-
-  const tabs = $('berry-el-tabs');
-  tabs.innerHTML = '';
-  for (const elKey of ELEMENT_CYCLE) {
-    const el = ELEMENTS[elKey];
-    const b = document.createElement('button');
-    b.className = `bel-tab${activeBerryEl === elKey ? ' active' : ''}`;
-    b.textContent = el.zh;
-    b.addEventListener('click', () => {
-      sfx.click();
-      activeBerryEl = elKey;
-      renderBerrySheet();
-    });
-    tabs.appendChild(b);
-  }
-
-  const list = $('berry-tech-list');
-  list.innerHTML = '';
-  const elInfo = ELEMENTS[activeBerryEl];
-  for (const t of BERRY_TECH_TYPES) {
-    const curLvl = h.tech[activeBerryEl][t.key];
-    const maxed = curLvl >= t.maxLvl;
-    const cost = t.baseCost + curLvl * t.stepCost;
-    const card = document.createElement('div');
-    card.className = 'tech-card';
-    card.innerHTML = `
-      <div>
-        <div class="tech-name" style="color:${elInfo.color}">${elInfo.icon} ${elInfo.zh}·${t.zh} (Lv.${curLvl}/${t.maxLvl})</div>
-        <div class="tech-desc">${t.desc}</div>
-      </div>
-      <button class="mini-gold-btn" ${maxed || h.berry < cost ? 'disabled' : ''}>
-        ${maxed ? '满级' : `${cost}灵果`}
-      </button>
-    `;
-    const btn = card.querySelector('button');
-    if (!maxed) btn.addEventListener('click', () => sim.upgradeBerryTech(activeBerryEl, t.key));
-    list.appendChild(card);
-  }
-}
-
 function renderFinderSheet() {
   const options = ['random', ...ELEMENT_CYCLE];
   for (let slot = 0; slot < 2; slot++) {
@@ -815,9 +783,10 @@ function renderScoreboardSheet() {
   list.innerHTML = '';
   const leftIdx = sim.getLeftNeighborIdx(0);
   const rightIdx = sim.getRightNeighborIdx(0);
+  const focus = renderer ? renderer.getFocusedZone() : { mode: 'lane', laneIdx: 0 };
   for (const p of sim.players) {
     const row = document.createElement('div');
-    const isViewing = viewState.camMode === 'lane' && viewState.viewLaneIdx === p.idx;
+    const isViewing = focus.mode === 'lane' && focus.laneIdx === p.idx;
     row.className = `sb-row${p.isHuman ? ' me' : ''}${isViewing ? ' viewing' : ''}${p.dead ? ' dead' : ''}`;
     let relHtml = '';
     if (!p.isHuman && !p.dead && sim.config.mode !== 'survival') {
@@ -826,14 +795,14 @@ function renderScoreboardSheet() {
     }
     row.innerHTML = `
       <span class="sb-dot" style="background:${PLAYER_COLORS[p.idx]}"></span>
-      <span class="sb-name">P${p.idx + 1} ${p.name}</span>
+      <span class="sb-name">P${p.idx + 1} ${p.name} · <small style="opacity:.75">${p.biome.name}</small></span>
       ${relHtml}
       <span class="sb-lives">${p.dead ? 'DEAD' : `♥${p.lives}`}</span>
     `;
     row.addEventListener('click', () => {
       sfx.click();
       closeAllSheets();
-      setCamera('lane', p.idx);
+      focusLane(p.idx);
     });
     list.appendChild(row);
   }
@@ -871,7 +840,8 @@ function positionWildPopup(w) {
   const pop = $('wild-popup');
   const sw = stage.clientWidth;
   const sh = stage.clientHeight;
-  const pt = renderer.worldToScreen(w.x, w.y);
+  const r0 = LANE_RECTS[0];
+  const pt = renderer.worldToScreen(r0.x + w.x, r0.y + w.y);
   const pw = pop.offsetWidth || 276;
   const ph = pop.offsetHeight || 156;
   let left = pt.x - pw * 0.5;
@@ -888,18 +858,26 @@ function hideWildPopup() {
   $('wild-popup').classList.add('hidden');
 }
 
-// ==================== 6. CAMERA, PINCH-TO-ZOOM, PAN & TOUCH CONTROLS ====================
+// ==================== 6. SEAMLESS FULL-WORLD CAMERA, PINCH-ZOOM & TOUCH CONTROLS ====================
 
-function setCamera(camMode, laneIdx = 0) {
-  viewState.camMode = camMode;
-  if (camMode === 'lane') viewState.viewLaneIdx = laneIdx;
+function focusLane(laneIdx) {
   hideWildPopup();
-  if (camMode !== 'lane' || laneIdx !== 0) viewState.selectedOwnedId = null;
-  if (renderer) {
-    renderer.resetCameraView();
-    renderer.resize(camMode);
-    updateZoomIndicator();
-  }
+  if (laneIdx !== 0) viewState.selectedOwnedId = null;
+  if (renderer) renderer.focusLane(laneIdx);
+  syncAllHud();
+}
+
+function focusPlaza() {
+  hideWildPopup();
+  viewState.selectedOwnedId = null;
+  if (renderer) renderer.focusPlaza();
+  syncAllHud();
+}
+
+function focusFullWorld() {
+  hideWildPopup();
+  viewState.selectedOwnedId = null;
+  if (renderer) renderer.focusFullWorld();
   syncAllHud();
 }
 
@@ -931,51 +909,69 @@ function wireGameControls() {
     $('minimap-panel').classList.remove('open');
   });
 
-  // One-handed Zoom Controls ("拉大看")
+  // One-Handed Full-World Zoom Controls (Zoom all the way OUT to Full 10-Biome World OR IN to 2.4×!)
   $('btn-zoom-in').addEventListener('click', () => {
     sfx.click();
-    renderer.setZoom(renderer.camZoom + 0.35);
-    updateZoomIndicator();
+    renderer.zoomByFactor(1.38);
+    syncCameraUi();
   });
   $('btn-zoom-out').addEventListener('click', () => {
     sfx.click();
-    renderer.setZoom(renderer.camZoom - 0.35);
-    updateZoomIndicator();
+    renderer.zoomByFactor(1 / 1.38);
+    syncCameraUi();
   });
   $('btn-zoom-reset').addEventListener('click', () => {
     sfx.click();
-    renderer.resetCameraView();
-    updateZoomIndicator();
+    focusLane(0);
+  });
+  $('btn-zoom-world').addEventListener('click', () => {
+    sfx.click();
+    if (renderer.isNearFullWorld()) focusLane(0);
+    else focusFullWorld();
   });
 
-  $('btn-cam-home').addEventListener('click', () => { sfx.click(); setCamera('lane', 0); $('minimap-panel').classList.remove('open'); });
-  $('btn-cam-left').addEventListener('click', () => { sfx.click(); setCamera('lane', sim.getLeftNeighborIdx(0)); $('minimap-panel').classList.remove('open'); });
-  $('btn-cam-right').addEventListener('click', () => { sfx.click(); setCamera('lane', sim.getRightNeighborIdx(0)); $('minimap-panel').classList.remove('open'); });
-  $('btn-cam-plaza').addEventListener('click', () => { sfx.click(); setCamera('plaza'); $('minimap-panel').classList.remove('open'); });
-  $('btn-return-home').addEventListener('click', () => { sfx.click(); setCamera('lane', 0); });
-  $('btn-raid-plaza-boss').addEventListener('click', () => { sim.startPlazaBossRaid(); });
+  $('btn-cam-home').addEventListener('click', () => { sfx.click(); focusLane(0); $('minimap-panel').classList.remove('open'); });
+  $('btn-cam-left').addEventListener('click', () => { sfx.click(); focusLane(sim.getLeftNeighborIdx(0)); $('minimap-panel').classList.remove('open'); });
+  $('btn-cam-plaza').addEventListener('click', () => { sfx.click(); focusPlaza(); $('minimap-panel').classList.remove('open'); });
+  $('btn-cam-world').addEventListener('click', () => { sfx.click(); focusFullWorld(); $('minimap-panel').classList.remove('open'); });
+  $('btn-return-home').addEventListener('click', () => { sfx.click(); focusLane(0); });
 
   $('minimap-canvas').addEventListener('pointerdown', e => {
     const rect = e.target.getBoundingClientRect();
     const mx = ((e.clientX - rect.left) / rect.width) * e.target.width;
     const my = ((e.clientY - rect.top) / rect.height) * e.target.height;
-    const target = renderer.minimapClickToTarget(mx, my);
+    const wpt = renderer.minimapClickToWorld(mx, my);
     sfx.click();
-    setCamera(target.camMode, target.viewLaneIdx || 0);
+    const hit = worldPointToZone(wpt.x, wpt.y);
+    if (hit.laneIdx >= 0) {
+      focusLane(hit.laneIdx);
+    } else if (hit.zone === 'plaza') {
+      renderer.focusWorldPoint(wpt.x, wpt.y, renderer.plazaFitScale);
+      syncCameraUi();
+    } else {
+      renderer.focusWorldPoint(wpt.x, wpt.y, Math.max(renderer.camScale, renderer.laneFitScale * 0.85));
+      syncCameraUi();
+    }
     $('minimap-panel').classList.remove('open');
   });
 
   $('btn-open-army').addEventListener('click', () => { sfx.click(); openSheet('drawer-army', 'btn-open-army', renderArmySheet); });
   $('btn-open-finder').addEventListener('click', () => { sfx.click(); openSheet('drawer-finder', 'btn-open-finder', renderFinderSheet); });
-  $('btn-open-berry').addEventListener('click', () => { sfx.click(); openSheet('drawer-berry', 'btn-open-berry', renderBerrySheet); });
   $('btn-open-altar').addEventListener('click', () => { sfx.click(); openSheet('drawer-altar', 'btn-open-altar', renderAltarSheet); });
 
-  // Button 5: Jump to Central Plaza (to view 7 MEGA Pedestals, raid Central Boss, or start scouting manually!)
   $('btn-goto-plaza').addEventListener('click', () => {
     sfx.click();
     closeAllSheets();
-    if (viewState.camMode === 'plaza') setCamera('lane', 0);
-    else setCamera('plaza');
+    const focus = renderer.getFocusedZone();
+    if (focus.mode === 'plaza' && !renderer.isNearFullWorld()) focusLane(0);
+    else focusPlaza();
+  });
+
+  $('btn-world-overview').addEventListener('click', () => {
+    sfx.click();
+    closeAllSheets();
+    if (renderer.isNearFullWorld()) focusLane(0);
+    else focusFullWorld();
   });
 
   $('btn-deselect-unit').addEventListener('click', () => {
@@ -999,7 +995,6 @@ function wireGameControls() {
     sim.autoMega = !sim.autoMega;
     renderAltarSheet();
   });
-  $('btn-hire-harvester').addEventListener('click', () => sim.hireHarvester());
 
   $('btn-menu-codex').addEventListener('click', () => { sfx.click(); closeAllSheets(); renderCodexModal(); $('modal-codex').classList.remove('hidden'); });
   $('btn-menu-types').addEventListener('click', () => { sfx.click(); closeAllSheets(); $('modal-types').classList.remove('hidden'); });
@@ -1033,7 +1028,7 @@ function wireGameControls() {
     $('lobby-screen').classList.add('active');
   });
 
-  // === MULTI-TOUCH PINCH-TO-ZOOM + PAN + WHEEL ZOOM + CANVAS TAPS ===
+  // === MULTI-TOUCH PINCH-TO-ZOOM + FULL-WORLD PAN + WHEEL ZOOM + UNIFIED WORLD TAPS ===
   const canvas = $('game-canvas');
   const activePointers = new Map();
   let pinchState = null;
@@ -1041,27 +1036,28 @@ function wireGameControls() {
   let panLastX = 0;
   let panLastY = 0;
   let panDistMoved = 0;
+  let panDownWorldPt = null;
 
   canvas.addEventListener('wheel', e => {
     if (!sim || !renderer) return;
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.15 : 0.87;
-    renderer.setZoom(renderer.camZoom * factor, e.clientX, e.clientY);
-    updateZoomIndicator();
+    const factor = e.deltaY < 0 ? 1.16 : 0.86;
+    renderer.zoomByFactor(factor, e.clientX, e.clientY);
+    syncCameraUi();
   }, { passive: false });
 
   canvas.addEventListener('pointerdown', e => {
     if (!sim || !renderer) return;
     activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-    // If 2 fingers are down -> start smooth Pinch-to-Zoom!
+    // 2 fingers -> smooth Pinch-to-Zoom (all the way out to Full 10-Biome World OR in to 2.4×!)
     if (activePointers.size === 2) {
       viewState.draggingUid = null;
       panPointerId = null;
       const pts = [...activePointers.values()];
       pinchState = {
         startDist: Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y)),
-        startZoom: renderer.camZoom,
+        startScale: renderer.camScale,
         lastMidX: (pts[0].x + pts[1].x) * 0.5,
         lastMidY: (pts[0].y + pts[1].y) * 0.5,
       };
@@ -1069,123 +1065,122 @@ function wireGameControls() {
     }
 
     const pt = renderer.screenToWorld(e.clientX, e.clientY);
+    const isOverview = renderer.camScale < renderer.laneFitScale * 0.48;
 
-    // 1. Hidden Mystic Egg tap (works in Plaza AND in ANY of the 10 lanes when you spot it yourself!)
+    // 1. Hidden Mystic Egg Tap ANYWHERE on the entire 3256x2480 world map!
     if (sim.mysticEgg && sim.mysticEgg.active) {
-      const inZone = (viewState.camMode === 'plaza' && sim.mysticEgg.zone === 'plaza') ||
-                     (viewState.camMode === 'lane' && sim.mysticEgg.zone === `lane_${viewState.viewLaneIdx}`);
-      if (inZone && Math.hypot(pt.x - sim.mysticEgg.x, pt.y - sim.mysticEgg.y) <= 38) {
+      const ew = zoneLocalToWorld(sim.mysticEgg.zone, sim.mysticEgg.x, sim.mysticEgg.y);
+      const hitRadius = Math.max(38, 28 / Math.max(0.1, renderer.camScale));
+      if (Math.hypot(pt.x - ew.x, pt.y - ew.y) <= hitRadius) {
         sim.claimMysticEggByHuman();
         return;
       }
     }
 
-    // 2. Central Plaza Interactions (Click 7 MEGA Pedestals OR Click Central Hexagram Boss!)
-    if (viewState.camMode === 'plaza') {
-      // Check 7 MEGA Pedestals
+    // 2. When NOT zoomed far out: direct world interactions (7 MEGA Pedestals, Hexagram Info, P0 Wilds & Owned)
+    if (!isOverview) {
+      // 2a. 7 Rotating MEGA Pedestals in Central Plaza
       if (sim.config.megaAltar && sim.megaOffers.length === 7) {
         for (let i = 0; i < 7; i++) {
-          const ped = PLAZA_PEDESTALS[i];
+          const ped = PLAZA_PEDESTALS_WORLD[i];
           if (Math.hypot(pt.x - ped.x, pt.y - (ped.y - 6)) <= 48) {
             sim.executeMegaAltarSlot(i);
             return;
           }
         }
       }
-      // Check Central Hexagram Boss tap -> launch Raid!
-      if (sim.plazaBoss && sim.plazaBoss.alive && !sim.plazaRaid.active) {
-        if (Math.hypot(pt.x - sim.plazaBoss.x, pt.y - sim.plazaBoss.y) <= 95 || Math.hypot(pt.x - PLAZA_HEX_CENTER.x, pt.y - (PLAZA_HEX_CENTER.y + 92)) <= 65) {
-          sim.startPlazaBossRaid();
+
+      // 2b. Central Plaza Hexagram Boss Info (NO fighting in Plaza — informs Wave 10+ all-lane invasion!)
+      if (Math.hypot(pt.x - PLAZA_HEX_WORLD.x, pt.y - PLAZA_HEX_WORLD.y) <= 118) {
+        sfx.click();
+        if (sim.wave < sim.bossUnlockWave || !sim.plazaBoss) {
+          showBroadcast(`⚡ 遗迹魔窟：第 ${sim.bossUnlockWave} 波起，每波都会派出越来越强的霸主杀入全部存活玩家战场决出胜负！`);
+        } else {
+          const b = sim.plazaBoss;
+          showBroadcast(`☠ 第${sim.wave}波【${b.title}】HP ${b.maxHp.toLocaleString()} · 攻 ${b.dmg} · 突防扣 ${b.leakLives} 命 · 击杀奖 ${b.goldReward}G（在各自赛道迎战！）`);
+        }
+        return;
+      }
+
+      // 2c. Human Arena (P0) Interactions
+      const hit = worldPointToZone(pt.x, pt.y);
+      if (hit.laneIdx === 0) {
+        const lx = hit.lx;
+        const ly = hit.ly;
+
+        // Finder Totems
+        for (let i = 0; i < 2; i++) {
+          const t = ZONES.totems[i];
+          if (Math.hypot(lx - t.x, ly - t.y) <= 34) {
+            sfx.click();
+            openSheet('drawer-finder', 'btn-open-finder', renderFinderSheet);
+            return;
+          }
+        }
+
+        // Wild Creatures (tap to inspect, double-tap to quick-catch)
+        let bestWild = null;
+        let bestWDist = 42;
+        for (const w of sim.human.wilds) {
+          const d = Math.hypot(lx - w.x, ly - w.y);
+          if (d < bestWDist) { bestWDist = d; bestWild = w; }
+        }
+        if (bestWild) {
+          sim.pokeWild(bestWild.uid);
+          const now = performance.now();
+          if (viewState.lastTapWildId === bestWild.uid && now - viewState.lastTapTime < 360) {
+            viewState.lastTapWildId = null;
+            sim.catchWild(bestWild.uid);
+            hideWildPopup();
+          } else {
+            viewState.lastTapWildId = bestWild.uid;
+            viewState.lastTapTime = now;
+            sfx.click();
+            showWildPopup(bestWild);
+          }
           return;
         }
-      }
-      // Otherwise allow 1-finger panning across Central Plaza!
-      panPointerId = e.pointerId;
-      panLastX = e.clientX;
-      panLastY = e.clientY;
-      panDistMoved = 0;
-      return;
-    }
 
-    // If spectating another player's lane (P2..P10), allow panning to inspect / hunt for the Egg!
-    if (viewState.viewLaneIdx !== 0) {
-      panPointerId = e.pointerId;
-      panLastX = e.clientX;
-      panLastY = e.clientY;
-      panDistMoved = 0;
-      return;
-    }
-
-    // 3. Finder Totems tap
-    for (let i = 0; i < 2; i++) {
-      const t = ZONES.totems[i];
-      if (Math.hypot(pt.x - t.x, pt.y - t.y) <= 36) {
-        sfx.click();
-        openSheet('drawer-finder', 'btn-open-finder', renderFinderSheet);
-        return;
-      }
-    }
-
-    // 4. Wild Creature tap (Upper Pen — jumps on tap, double-tap to quick-catch!)
-    let bestWild = null;
-    let bestWDist = 42;
-    for (const w of sim.human.wilds) {
-      const d = Math.hypot(pt.x - w.x, pt.y - w.y);
-      if (d < bestWDist) { bestWDist = d; bestWild = w; }
-    }
-    if (bestWild) {
-      sim.pokeWild(bestWild.uid);
-      const now = performance.now();
-      if (viewState.lastTapWildId === bestWild.uid && now - viewState.lastTapTime < 360) {
-        viewState.lastTapWildId = null;
-        sim.catchWild(bestWild.uid);
-        hideWildPopup();
-      } else {
-        viewState.lastTapWildId = bestWild.uid;
-        viewState.lastTapTime = now;
-        sfx.click();
-        showWildPopup(bestWild);
-      }
-      return;
-    }
-
-    // 5. Owned Creature tap / double-tap evolve (or MEGA if Lv.100 & on Altar!) / drag formation
-    if (sim.phase === 'prep') {
-      let bestOwned = null;
-      let bestODist = 44;
-      for (const u of sim.human.owned) {
-        const d = Math.hypot(pt.x - u.x, pt.y - u.y);
-        if (d < bestODist) { bestODist = d; bestOwned = u; }
-      }
-      if (bestOwned) {
-        const now = performance.now();
-        if (viewState.lastTapOwnedId === bestOwned.uid && now - viewState.lastTapOwnedTime < 360) {
-          viewState.lastTapOwnedId = null;
-          const bDef = UNITS[bestOwned.typeId];
-          if (bDef?.next?.[0]) {
-            sim.evolveOwned(bestOwned.uid, bDef.next[0]);
-          } else if (bDef?.isMaxNormal) {
-            sim.megaEvolveOwned(bestOwned.uid);
+        // Owned Creatures (tap select, double-tap evolve/MEGA, drag formation in Prep)
+        if (sim.phase === 'prep') {
+          let bestOwned = null;
+          let bestODist = 44;
+          for (const u of sim.human.owned) {
+            const d = Math.hypot(lx - u.x, ly - u.y);
+            if (d < bestODist) { bestODist = d; bestOwned = u; }
           }
-        } else {
-          viewState.lastTapOwnedId = bestOwned.uid;
-          viewState.lastTapOwnedTime = now;
-          sfx.click();
+          if (bestOwned) {
+            const now = performance.now();
+            if (viewState.lastTapOwnedId === bestOwned.uid && now - viewState.lastTapOwnedTime < 360) {
+              viewState.lastTapOwnedId = null;
+              const bDef = UNITS[bestOwned.typeId];
+              if (bDef?.next?.[0]) {
+                sim.evolveOwned(bestOwned.uid, bDef.next[0]);
+              } else if (bDef?.isMaxNormal) {
+                sim.megaEvolveOwned(bestOwned.uid);
+              }
+            } else {
+              viewState.lastTapOwnedId = bestOwned.uid;
+              viewState.lastTapOwnedTime = now;
+              sfx.click();
+            }
+            hideWildPopup();
+            viewState.selectedOwnedId = bestOwned.uid;
+            viewState.draggingUid = bestOwned.uid;
+            viewState.dragMoved = false;
+            syncAllHud();
+            return;
+          }
         }
-        hideWildPopup();
-        viewState.selectedOwnedId = bestOwned.uid;
-        viewState.draggingUid = bestOwned.uid;
-        viewState.dragMoved = false;
-        syncAllHud();
-        return;
       }
     }
 
-    // Empty ground -> start camera pan (allows panning into forest/edges when zoomed or on portrait!)
+    // 3. Single-finger seamless pan across the ENTIRE 10-Biome World Map!
     panPointerId = e.pointerId;
     panLastX = e.clientX;
     panLastY = e.clientY;
     panDistMoved = 0;
+    panDownWorldPt = pt;
   });
 
   canvas.addEventListener('pointermove', e => {
@@ -1194,32 +1189,32 @@ function wireGameControls() {
       activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     }
 
-    // Active 2-finger pinch-to-zoom + midpoint pan
     if (activePointers.size === 2 && pinchState) {
       const pts = [...activePointers.values()];
       const curDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
       const midX = (pts[0].x + pts[1].x) * 0.5;
       const midY = (pts[0].y + pts[1].y) * 0.5;
       renderer.panByScreenDelta(midX - pinchState.lastMidX, midY - pinchState.lastMidY);
-      renderer.setZoom(pinchState.startZoom * (curDist / pinchState.startDist), midX, midY);
+      renderer.setZoomScale(pinchState.startScale * (curDist / pinchState.startDist), midX, midY);
       pinchState.lastMidX = midX;
       pinchState.lastMidY = midY;
-      updateZoomIndicator();
+      syncCameraUi();
       return;
     }
 
-    // Dragging an owned unit in Prep
     if (viewState.draggingUid && sim.phase === 'prep') {
       const u = sim.human.owned.find(o => o.uid === viewState.draggingUid);
       if (!u) return;
       const pt = renderer.screenToWorld(e.clientX, e.clientY);
-      u.x = Math.max(ZONES.battleLeft + 26, Math.min(ZONES.battleRight - 26, pt.x));
-      u.y = Math.max(ZONES.battleTop + 18, Math.min(ZONES.battleBottom - 16, pt.y));
+      const r0 = LANE_RECTS[0];
+      const lx = pt.x - r0.x;
+      const ly = pt.y - r0.y;
+      u.x = Math.max(ZONES.battleLeft + 24, Math.min(ZONES.battleRight - 24, lx));
+      u.y = Math.max(ZONES.battleTop + 16, Math.min(ZONES.battleBottom - 16, ly));
       viewState.dragMoved = true;
       return;
     }
 
-    // Panning the viewport smoothly
     if (panPointerId === e.pointerId) {
       const dx = e.clientX - panLastX;
       const dy = e.clientY - panLastY;
@@ -1234,12 +1229,25 @@ function wireGameControls() {
     activePointers.delete(e.pointerId);
     if (activePointers.size < 2) pinchState = null;
     if (panPointerId === e.pointerId) {
-      if (panDistMoved < 8) {
-        hideWildPopup();
-        viewState.selectedOwnedId = null;
-        syncAllHud();
+      if (panDistMoved < 8 && panDownWorldPt) {
+        // When zoomed far out (Full World Overview), a quick tap on ANY arena or Plaza smoothly zooms right into it!
+        if (renderer.camScale < renderer.laneFitScale * 0.48) {
+          const hit = worldPointToZone(panDownWorldPt.x, panDownWorldPt.y);
+          if (hit.laneIdx >= 0) {
+            sfx.click();
+            focusLane(hit.laneIdx);
+          } else if (hit.zone === 'plaza') {
+            sfx.click();
+            focusPlaza();
+          }
+        } else {
+          hideWildPopup();
+          viewState.selectedOwnedId = null;
+          syncAllHud();
+        }
       }
       panPointerId = null;
+      panDownWorldPt = null;
     }
     viewState.draggingUid = null;
   };
@@ -1254,18 +1262,18 @@ function showBroadcast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   if (broadcastTimeout) clearTimeout(broadcastTimeout);
-  broadcastTimeout = setTimeout(() => el.classList.add('hidden'), 4200);
+  broadcastTimeout = setTimeout(() => el.classList.add('hidden'), 4400);
 }
 
 function showGameOver(won, rank) {
   $('go-title').textContent = won ? '🏆 荣耀夺冠 · 暗渊主宰！' : `☠ 防线陷落 · 第 ${rank} 名`;
   $('go-desc').textContent = won
-    ? `你在【${MODE_LABELS[sim.config.mode]}】中击败了全部对手，坚守至第 ${sim.wave} 波！`
-    : `你在第 ${sim.wave} 波防线崩溃，合理升满 Lv.100 把握 7 格祭坛超进并讨伐广场霸主再战！`;
+    ? `你在【${MODE_LABELS[sim.config.mode]}】中顶住第10波起的魔窟霸主并击败全部对手，坚守至第 ${sim.wave} 波！`
+    : `你在第 ${sim.wave} 波防线崩溃，合理升满 Lv.100 把握 7 格祭坛超进迎战后期魔窟霸主吧！`;
   $('go-stats').innerHTML = `
     <div class="go-stat-box"><div class="go-stat-val">第 ${sim.wave} 波</div><div class="go-stat-lbl">坚持波次</div></div>
     <div class="go-stat-box"><div class="go-stat-val">${sim.totalCaught} 只 / ${sim.totalMegas} 超进</div><div class="go-stat-lbl">契约 / MEGA</div></div>
-    <div class="go-stat-box"><div class="go-stat-val">${sim.bossesSlain} 霸主 / ${sim.eggsFound} 蛋</div><div class="go-stat-lbl">讨伐 / 寻蛋</div></div>
+    <div class="go-stat-box"><div class="go-stat-val">${sim.bossesSlain} 霸主 / ${sim.eggsFound} 蛋</div><div class="go-stat-lbl">斩杀 / 寻蛋</div></div>
   `;
   $('modal-gameover').classList.remove('hidden');
 }

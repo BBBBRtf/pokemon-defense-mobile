@@ -5,7 +5,6 @@
 import {
   ELEMENTS,
   ELEMENT_CYCLE,
-  BERRY_TECH_TYPES,
   MEGA_ALTAR_SLOTS,
   PLAZA_BOSS_ROSTER,
   RELIC_EXCLUSIVES,
@@ -15,7 +14,14 @@ import {
   UNITS,
   getTypeMultiplier,
 } from '../data/creatures.js';
-import { ZONES, PLAZA_HEX_CENTER } from './renderer.js';
+import {
+  ZONES,
+  PLAZA_STRIP_RECT,
+  PLAZA_CORE_RECT,
+  PLAZA_HEX_LOCAL,
+  PLAZA_HEX_WORLD,
+  PLAYER_BIOMES,
+} from './world_layout.js';
 import { sfx } from './audio.js';
 import {
   resolveVisualSchool,
@@ -72,24 +78,24 @@ export class GameSimulation {
     this.initPrepSec = pTiming.initPrep;
     this.wavePrepSec = pTiming.wavePrep + this.altarBonusSec;
 
+    // Central Plaza Hexagram Boss invades ALL alive players' own arenas starting Wave 10!
+    this.bossUnlockWave = 10;
+
     if (this.config.mode === 'fast_duel') {
       this.startGold = 2500;
       this.startWilds = 25;
       this.incomeCapWave = 25;
       this.interestPct = 3;
-      this.bossUnlockWave = 4; // Central Hexagram Boss awakens early in Fast Duel!
     } else if (this.config.mode === 'duel') {
       this.startGold = 650;
       this.startWilds = 15;
       this.incomeCapWave = 50;
       this.interestPct = 5;
-      this.bossUnlockWave = 5;
     } else {
       this.startGold = 850;
       this.startWilds = 25;
       this.incomeCapWave = 50;
       this.interestPct = 10;
-      this.bossUnlockWave = 5;
     }
 
     this.wave = 1;
@@ -108,21 +114,17 @@ export class GameSimulation {
     // Authentic PC 7-Pedestal Rotating MEGA Evolution Altar (refreshes every wave!)
     this.megaOffers = [];
 
-    // Hidden Mystic Egg Hunt (NO radar cheat, NO minimap spoiler — player manually searches 10 lanes & Plaza!)
+    // Hidden Mystic Egg Hunt (NO radar cheat, NO minimap spoiler — player zooms/pans across full world to find it!)
     this.mysticEgg = null;
     this.aiEggTimer = 0;
 
-    // Escalating Central Plaza Hexagram Boss & Live Raid Arena!
+    // Central Plaza Hexagram Boss Source (manifested from Wave 10 onward, invading EVERY alive player's arena!)
     this.plazaBossTier = 0;
-    this.plazaBoss = null; // { uid, tier, title, typeId, x, y, hp, maxHp, dmg, armor, ... }
-    this.plazaRaid = {
-      active: false,
-      allies: [],
-      projectiles: [],
-      hazards: [],
+    this.plazaBoss = null; // Preview/manifestation data shown on Central Hexagram before & during Wave 10+ invasions
+    this.bossInvasionPulse = 0;
+    this.plazaEffects = {
       vfx: [],
       floatTexts: [],
-      timer: 0,
     };
 
     this.players = [];
@@ -139,31 +141,24 @@ export class GameSimulation {
 
     this._broadcast(
       this.config.mode === 'fast_duel'
-        ? `🔥 极速开局！野生园低价可全抓，把火精灵升2阶觉醒全场烧屏！升满Lv.100并匹配中央广场7格祭坛即可🌟超级进化！`
-        : `🔥 战局开启！升2阶觉醒被动，升满Lv.100且命中本波中央广场7格刷新即可🌟超级进化！`
+        ? `🔥 极速开局！双指可拉小查看全图10大场景与寻蛋，第10波起中央法阵每波向全图派出更强霸主！`
+        : `🔥 战局开启！可自由缩放全图观察对手与寻蛋，升满Lv.100且命中本波7格祭坛即可🌟超级进化！`
     );
   }
 
   _createPlayer(idx) {
     const aiPrefA = ELEMENT_CYCLE[(idx * 2) % 7];
     const aiPrefB = ELEMENT_CYCLE[(idx * 2 + 3) % 7];
-    const tech = {};
-    for (const el of ELEMENT_CYCLE) {
-      tech[el] = { hp: 0, aspd: 0, armor: 0, mspd: 0 };
-    }
     const p = {
       idx,
       name: AI_NAMES[idx],
+      biome: PLAYER_BIOMES[idx],
       isHuman: idx === 0,
       dead: false,
       lives: this.config.lives,
       gold: this.startGold,
-      berry: 0,
-      harvesters: 0,
-      harvesterTick: 0,
       hasLegendary: false,
       finders: idx === 0 ? ['random', 'random'] : [aiPrefA, aiPrefB],
-      tech,
       wilds: [],
       owned: [],
       clones: [],
@@ -316,302 +311,117 @@ export class GameSimulation {
     return p.owned.find(u => u.typeId === needId) || null;
   }
 
-  // ==================== ESCALATING CENTRAL PLAZA HEXAGRAM BOSS ====================
+  // ==================== WAVE 10+ CENTRAL PLAZA HEXAGRAM BOSS INVASION ====================
+  // Starting Wave 10, every wave manifests a strictly stronger Boss on the Central Plaza Hexagram,
+  // and when the wave starts it invades EVERY alive player's own battle arena so late-game matches reach a clear winner!
 
-  _spawnPlazaBoss(tier) {
+  _preparePlazaBoss(tier) {
     const idx = Math.min(PLAZA_BOSS_ROSTER.length - 1, Math.max(0, tier - 1));
     const tpl = PLAZA_BOSS_ROSTER[idx];
     const def = UNITS[tpl.typeId] || UNITS.inferno_wyrm_2;
-    // Escalates endlessly stronger every single spawn!
-    const extraScale = Math.pow(1.42, Math.max(0, tier - PLAZA_BOSS_ROSTER.length));
-    const maxHp = Math.round(def.hp * tpl.hpMult * extraScale);
-    const dmg = Math.round(def.dmg * tpl.dmgMult * Math.pow(1.26, Math.max(0, tier - PLAZA_BOSS_ROSTER.length)));
-    const goldReward = Math.round(tpl.goldReward * Math.pow(1.22, Math.max(0, tier - PLAZA_BOSS_ROSTER.length)));
-    const berryReward = Math.round(tpl.berryReward * Math.pow(1.2, Math.max(0, tier - PLAZA_BOSS_ROSTER.length)));
+    const overTiers = Math.max(0, tier - PLAZA_BOSS_ROSTER.length);
+    // Escalates relentlessly stronger every single wave!
+    const maxHp = Math.round(def.hp * tpl.hpMult * Math.pow(1.42, overTiers));
+    const dmg = Math.round(def.dmg * tpl.dmgMult * Math.pow(1.26, overTiers));
+    const armor = def.armor + tier * 2;
+    const goldReward = Math.round(tpl.goldReward * Math.pow(1.18, overTiers));
+    const leakLives = Math.min(6, tpl.leakLives + Math.floor(overTiers / 2));
 
     this.plazaBossTier = tier;
     this.plazaBoss = {
       uid: uid(),
       tier,
-      title: tier > PLAZA_BOSS_ROSTER.length ? `第${tier}阶·${tpl.title}` : tpl.title,
+      title: overTiers > 0 ? `第${tier}阶·${tpl.title}` : tpl.title,
       typeId: tpl.typeId,
-      x: PLAZA_HEX_CENTER.x,
-      y: PLAZA_HEX_CENTER.y,
-      homeX: PLAZA_HEX_CENTER.x,
-      homeY: PLAZA_HEX_CENTER.y,
-      hp: maxHp,
       maxHp,
-      shieldHp: Math.round(maxHp * 0.15),
+      hp: maxHp,
       dmg,
-      armor: def.armor + tier * 2,
-      armorShred: 0,
-      range: Math.max(58, this._calcAttackRange(def) * 0.85),
-      speed: 62,
-      atkTimer: 0.6,
-      energy: 35,
-      maxEnergy: 100,
-      school: resolveVisualSchool(def),
-      skillId: def.skillId,
-      passiveId: def.passiveId,
-      passiveTier: Math.min(3, 1 + Math.floor(tier / 2)),
-      passiveTimer: 1.5,
-      passiveFlash: 0,
-      frenzyTimer: 0,
-      poisonStacks: 0,
-      poisonTick: 0.7,
-      freezeTimer: 0,
-      freezeImmunity: 0,
-      stunTimer: 0,
-      slowTimer: 0,
-      burnTimer: 0,
-      shockTimer: 0,
-      hitFlash: 0,
-      attackSwing: 0,
-      lungeX: 0,
-      lungeY: 0,
-      knockX: 0,
-      knockY: 0,
-      walkPhase: 0,
-      isMoving: false,
-      facing: -1,
-      castAnim: 0,
-      revived: true, // Boss doesn't double-revive unexpectedly
-      animSeed: tier * 2.1,
-      traits: def.traits || [],
+      armor,
       goldReward,
-      berryReward,
-      alive: true,
+      leakLives,
+      animSeed: tier * 1.9,
       isPlazaBoss: true,
-      side: 'enemy',
-      ownerIdx: -1,
+      alive: true,
     };
 
-    this.plazaRaid.active = false;
-    this.plazaRaid.allies = [];
-    this.plazaRaid.projectiles = [];
-    this.plazaRaid.hazards = [];
-    pushVfx(this.plazaRaid, { kind: 'pillar', x: PLAZA_HEX_CENTER.x, y: PLAZA_HEX_CENTER.y, color: '#ff4d6d', width: 64, life: 0.85, maxLife: 0.85 });
-    pushVfx(this.plazaRaid, { kind: 'ring', x: PLAZA_HEX_CENTER.x, y: PLAZA_HEX_CENTER.y, r: 155, color: '#ff4d6d', life: 0.7, maxLife: 0.7, lineWidth: 4 });
-    this._broadcast(`☠ 中央法阵暴动！第${tier}阶遗迹霸主【${this.plazaBoss.title}】(HP ${maxHp.toLocaleString()}) 现身中央广场！前往讨伐赢 ${goldReward}G！`);
+    pushVfx(this.plazaEffects, { kind: 'pillar', x: PLAZA_HEX_WORLD.x, y: PLAZA_HEX_WORLD.y, color: '#ff4d6d', width: 68, life: 0.9, maxLife: 0.9 });
+    pushVfx(this.plazaEffects, { kind: 'ring', x: PLAZA_HEX_WORLD.x, y: PLAZA_HEX_WORLD.y, r: 155, color: '#ff4d6d', life: 0.75, maxLife: 0.75, lineWidth: 4 });
+    this._broadcast(`☠ 第${this.wave}波魔窟异动！中央法阵凝聚【${this.plazaBoss.title}】(HP ${maxHp.toLocaleString()} · 突防-${leakLives}命)，开波将杀入全体玩家战场！`);
     if (this.cb.onHudDirty) this.cb.onHudDirty();
   }
 
-  startPlazaBossRaid() {
-    if (!this.plazaBoss || !this.plazaBoss.alive) {
-      sfx.catchFail();
-      return { ok: false, reason: '当前中央法阵暂无存活霸主' };
-    }
-    if (this.plazaRaid.active) {
-      return { ok: false, reason: '军团正在中央法阵激战中！' };
-    }
-    const h = this.human;
-    if (h.owned.length === 0) {
-      sfx.catchFail();
-      this._broadcast('请先契约灵兽组建军团，再派军团讨伐中央霸主！');
-      return { ok: false, reason: '暂无出战灵兽' };
-    }
-
-    // Spawn clones of human's army in a heroic semicircle around the Central Hexagram Circle!
-    const raid = this.plazaRaid;
-    raid.active = true;
-    raid.timer = 45;
-    raid.allies = [];
-    raid.projectiles = [];
-    raid.hazards = [];
-
-    const count = h.owned.length;
-    h.owned.forEach((src, i) => {
-      const def = UNITS[src.typeId];
-      const ang = -Math.PI * 0.75 + (i / Math.max(1, count - 1)) * Math.PI * 1.5;
-      const ringR = def.row === 'front' ? 118 : (def.row === 'mid' ? 158 : 196);
-      const ax = Math.max(110, Math.min(760, PLAZA_HEX_CENTER.x + Math.cos(ang) * ringR));
-      const ay = Math.max(120, Math.min(620, PLAZA_HEX_CENTER.y + Math.sin(ang) * ringR * 0.76));
-      const actor = this._makeBattleActor(h, { typeId: src.typeId, x: ax, y: ay }, 'ally');
-      raid.allies.push(actor);
-      pushVfx(raid, { kind: 'ring', x: ax, y: ay, r: 26, color: '#72efdd', life: 0.35, maxLife: 0.35, lineWidth: 2 });
-    });
-
-    sfx.waveHorn();
-    this._broadcast(`⚔ 你的 ${count} 只军团投影已杀入中央法阵，正在围剿【${this.plazaBoss.title}】！`);
-    if (this.cb.onHudDirty) this.cb.onHudDirty();
-    return { ok: true };
+  _spawnInvadingBossForPlayer(p, bossTpl) {
+    const def = UNITS[bossTpl.typeId] || UNITS.inferno_wyrm_2;
+    const sx = (ZONES.wallLeft + ZONES.wallRight) * 0.5;
+    const sy = ZONES.enemySpawnBottom - 6;
+    const actor = this._makeBattleActor(p, { typeId: bossTpl.typeId, x: sx, y: sy }, 'enemy');
+    actor.maxHp = bossTpl.maxHp;
+    actor.hp = bossTpl.maxHp;
+    actor.shieldHp = Math.round(bossTpl.maxHp * 0.12);
+    actor.dmg = bossTpl.dmg;
+    actor.armor = bossTpl.armor;
+    actor.speed = Math.max(46, Math.min(72, actor.speed * 0.78));
+    actor.passiveTier = Math.min(3, 1 + Math.floor(bossTpl.tier / 2));
+    actor.isPlazaBoss = true;
+    actor.bossTier = bossTpl.tier;
+    actor.title = bossTpl.title;
+    actor.goldReward = bossTpl.goldReward;
+    actor.leakLives = bossTpl.leakLives;
+    actor.revived = true; // Single decisive boss health bar
+    p.enemies.push(actor);
+    pushVfx(p, { kind: 'pillar', x: sx, y: sy, color: '#ff3b5c', width: 54, life: 0.75, maxLife: 0.75 });
+    pushVfx(p, { kind: 'ring', x: sx, y: sy, r: 84, color: '#ff3b5c', life: 0.6, maxLife: 0.6, lineWidth: 3.5 });
+    return actor;
   }
 
-  _updatePlazaRaid(dt) {
-    const raid = this.plazaRaid;
-    stepVfxList(raid.vfx, dt);
-    for (let i = raid.floatTexts.length - 1; i >= 0; i--) {
-      const ft = raid.floatTexts[i];
+  _updatePlazaEffects(dt) {
+    if (this.bossInvasionPulse > 0) {
+      this.bossInvasionPulse = Math.max(0, this.bossInvasionPulse - dt);
+    }
+    stepVfxList(this.plazaEffects.vfx, dt);
+    for (let i = this.plazaEffects.floatTexts.length - 1; i >= 0; i--) {
+      const ft = this.plazaEffects.floatTexts[i];
       ft.y -= 24 * dt;
       ft.life -= dt;
-      if (ft.life <= 0) raid.floatTexts.splice(i, 1);
-    }
-
-    if (!raid.active || !this.plazaBoss || !this.plazaBoss.alive) return;
-
-    raid.timer -= dt;
-    const boss = this.plazaBoss;
-    const pseudoLane = {
-      isHuman: true,
-      clones: raid.allies,
-      enemies: [boss],
-      projectiles: raid.projectiles,
-      hazards: raid.hazards,
-      vfx: raid.vfx,
-      floatTexts: raid.floatTexts,
-      gold: this.human.gold,
-      waveBountyEarned: 99999,
-      waveStats: this.human.waveStats,
-    };
-
-    // Update hazards
-    for (let i = raid.hazards.length - 1; i >= 0; i--) {
-      const hz = raid.hazards[i];
-      hz.life -= dt;
-      hz.tick -= dt;
-      if (hz.tick <= 0) {
-        hz.tick = 0.48;
-        const victims = hz.side === 'ally' ? [boss] : raid.allies;
-        for (const v of victims) {
-          if (v.hp <= 0) continue;
-          if (Math.hypot(v.x - hz.x, v.y - hz.y) <= hz.r + (v.isPlazaBoss ? 22 : 0)) {
-            v.hp -= hz.dps;
-            v.hitFlash = 0.06;
-            if (hz.kind === 'lava') v.burnTimer = Math.max(v.burnTimer, 1.5);
-            if (hz.kind === 'venom') v.armorShred = Math.min(8, (v.armorShred || 0) + 1);
-          }
-        }
-      }
-      if (hz.life <= 0) raid.hazards.splice(i, 1);
-    }
-
-    // Update projectiles
-    for (let i = raid.projectiles.length - 1; i >= 0; i--) {
-      const pr = raid.projectiles[i];
-      pr.x += pr.vx * dt;
-      pr.y += pr.vy * dt;
-      pr.life -= dt;
-      const target = pr.target;
-      const hitDist = target?.isPlazaBoss ? 34 : 22;
-      const hit = target && target.hp > 0 && Math.hypot(pr.x - target.x, pr.y - target.y) <= hitDist;
-      if (hit || pr.life <= 0) {
-        if (target && target.hp > 0) {
-          this._applyHit(pseudoLane, pr.attacker, target, pr.aoe, pr.isUlt, pr.powerMult || 1.0);
-        }
-        raid.projectiles.splice(i, 1);
-      }
-    }
-
-    // Step allies & Boss within Central Plaza bounds!
-    this._stepArmy(pseudoLane, raid.allies, [boss], dt, 'ally', true);
-    this._stepArmy(pseudoLane, [boss], raid.allies, dt, 'enemy', true);
-
-    // Keep Boss near the hexagram circle!
-    const distFromHex = Math.hypot(boss.x - boss.homeX, boss.y - boss.homeY);
-    if (distFromHex > 155) {
-      boss.x = boss.homeX + ((boss.x - boss.homeX) / distFromHex) * 155;
-      boss.y = boss.homeY + ((boss.y - boss.homeY) / distFromHex) * 155;
-    }
-
-    // Remove dead raid allies
-    for (let i = raid.allies.length - 1; i >= 0; i--) {
-      const a = raid.allies[i];
-      if (a.hp <= 0) {
-        if (a.traits.includes('revive') && !a.revived) {
-          a.revived = true;
-          a.hp = Math.round(a.maxHp * 0.65);
-          continue;
-        }
-        if (a.traits.includes('explode') && boss.hp > 0 && Math.hypot(boss.x - a.x, boss.y - a.y) <= 135) {
-          const bDmg = Math.round(a.maxHp * 0.45 + a.dmg * 4);
-          boss.hp -= bDmg;
-          pushVfx(raid, { kind: 'fire_burst', x: a.x, y: a.y, r: 95, life: 0.45, maxLife: 0.45 });
-        }
-        raid.allies.splice(i, 1);
-      }
-    }
-
-    // Check Raid Victory (Boss Slain!)
-    if (boss.hp <= 0) {
-      boss.alive = false;
-      boss.hp = 0;
-      raid.active = false;
-      raid.allies = [];
-      raid.projectiles = [];
-      raid.hazards = [];
-      this.bossesSlain++;
-
-      const h = this.human;
-      h.gold += boss.goldReward;
-      h.berry += boss.berryReward;
-      sfx.megaEvolve();
-      spawnMegaBurst(raid, boss.x, boss.y);
-      if (this.cb.onShake) this.cb.onShake(11);
-
-      let bonusStr = '';
-      if (boss.tier % 2 === 0) {
-        const rewardId = RELIC_EXCLUSIVES[(boss.tier / 2 - 1) % RELIC_EXCLUSIVES.length];
-        if (rewardId && UNITS[rewardId]) {
-          if (this.phase === 'battle') h.pendingEggUnits.push(rewardId);
-          else this._addOwnedUnit(h, rewardId, UNITS[rewardId].catchCost);
-          bonusStr = ` + 限定灵兽【${UNITS[rewardId].name}】`;
-        }
-      }
-      this._addFloat(raid, boss.x, boss.y - 34, `🏆 讨伐成功 +${boss.goldReward}G +${boss.berryReward}灵果!`, '#ffe066', true);
-      this._broadcast(`🏆 斩杀【${boss.title}】！赢得 +${boss.goldReward}G +${boss.berryReward}灵果${bonusStr}！下波将苏醒更强霸主！`);
-      if (this.cb.onHudDirty) this.cb.onHudDirty();
-      return;
-    }
-
-    // Check Raid Failure / Timeout
-    if (raid.allies.length === 0 || raid.timer <= 0) {
-      raid.active = false;
-      raid.allies = [];
-      raid.projectiles = [];
-      raid.hazards = [];
-      boss.x = boss.homeX;
-      boss.y = boss.homeY;
-      sfx.catchFail();
-      this._broadcast(`⚠ 讨伐【${boss.title}】未能击杀（残血 ${Math.round((boss.hp / boss.maxHp) * 100)}%），强化军团或超级进化后再战！`);
-      if (this.cb.onHudDirty) this.cb.onHudDirty();
+      if (ft.life <= 0) this.plazaEffects.floatTexts.splice(i, 1);
     }
   }
 
-  // ==================== MANUAL HIDDEN MYSTIC EGG HUNT (ZERO SPOILERS!) ====================
+  // ==================== MANUAL HIDDEN MYSTIC EGG HUNT (FULL SEAMLESS WORLD!) ====================
 
   _spawnMysticEgg() {
     const alive = this.players.filter(p => !p.dead);
-    const inPlaza = Math.random() < 0.35 || alive.length === 0;
+    const inPlaza = Math.random() < 0.34 || alive.length === 0;
     if (inPlaza) {
-      // Tucked naturally along Plaza ruins, pillars, or shadows (avoiding the center boss & 7 pedestals!)
+      // Hide anywhere across the wide Central Plaza strip (left wing, core ruin edges, or right wing — avoiding Hexagram & 7 Pedestals!)
+      const coreOffX = PLAZA_CORE_RECT.x - PLAZA_STRIP_RECT.x;
       const spots = [
-        { x: 185, y: 185 }, { x: 175, y: 540 }, { x: 255, y: 605 },
-        { x: 645, y: 155 }, { x: 685, y: 565 }, { x: 540, y: 145 },
-        { x: 225, y: 365 }, { x: 755, y: 605 },
+        // Left ruin wing
+        { x: 180, y: 180 }, { x: 420, y: 490 }, { x: 690, y: 210 }, { x: 820, y: 530 },
+        // Core painted plaza ruins (edges/stairs/pillars)
+        { x: coreOffX + 165, y: 165 }, { x: coreOffX + 190, y: 530 },
+        { x: coreOffX + 640, y: 145 }, { x: coreOffX + 675, y: 545 },
+        // Right ruin wing
+        { x: PLAZA_STRIP_RECT.w - 780, y: 190 }, { x: PLAZA_STRIP_RECT.w - 520, y: 510 },
+        { x: PLAZA_STRIP_RECT.w - 260, y: 210 }, { x: PLAZA_STRIP_RECT.w - 170, y: 520 },
       ];
       const sp = spots[randInt(0, spots.length - 1)];
       this.mysticEgg = {
         active: true,
         zone: 'plaza',
-        x: sp.x + rand(-24, 24),
-        y: sp.y + rand(-20, 20),
+        x: Math.max(80, Math.min(PLAZA_STRIP_RECT.w - 80, sp.x + rand(-40, 40))),
+        y: Math.max(80, Math.min(PLAZA_STRIP_RECT.h - 80, sp.y + rand(-30, 30))),
       };
     } else {
       const targetP = alive[randInt(0, alive.length - 1)];
-      // Hide anywhere in that lane: wild pen corners, stone walls, berry forest edge, or lower arena corners!
-      const spotKind = randInt(0, 2);
-      let ex, ey;
-      if (spotKind === 0) {
-        ex = rand(ZONES.wallLeft + 34, ZONES.wallRight - 34);
-        ey = rand(ZONES.wildTop + 24, ZONES.wildBottom - 18);
-      } else if (spotKind === 1) {
-        ex = rand(ZONES.battleLeft + 30, ZONES.battleRight - 30);
-        ey = rand(ZONES.battleTop + 24, ZONES.battleBottom - 20);
-      } else {
-        // Hidden in the right berry forest strip!
-        ex = rand(ZONES.forestLeft + 20, ZONES.forestRight - 20);
-        ey = rand(180, 560);
-      }
+      // Hide inside either the Wild Pen corners or Battle Courtyard corners of that player's biome arena!
+      const inWild = Math.random() < 0.45;
+      const ex = inWild
+        ? rand(ZONES.wallLeft + 24, ZONES.wallRight - 24)
+        : rand(ZONES.battleLeft + 24, ZONES.battleRight - 24);
+      const ey = inWild
+        ? rand(ZONES.wildTop + 18, ZONES.wildBottom - 16)
+        : rand(ZONES.battleTop + 20, ZONES.battleBottom - 20);
       this.mysticEgg = {
         active: true,
         zone: `lane_${targetP.idx}`,
@@ -619,8 +429,8 @@ export class GameSimulation {
         y: ey,
       };
     }
-    // Fair generous window (42–65s) so manual searching across 10 lanes & Plaza feels thrilling and winnable!
-    this.aiEggTimer = rand(42, 65);
+    // Fair generous window (45–68s) so zooming out & scanning all 10 biomes + Plaza feels super rewarding!
+    this.aiEggTimer = rand(45, 68);
     if (this.cb.onHudDirty) this.cb.onHudDirty();
   }
 
@@ -645,9 +455,11 @@ export class GameSimulation {
     }
 
     const fxTarget = eggZone === 'plaza'
-      ? this.plazaRaid
+      ? this.plazaEffects
       : (this.players[parseInt(eggZone.replace('lane_', ''), 10)] || p);
-    pushVfx(fxTarget, { kind: 'ring', x: eggX, y: eggY, r: 62, color: '#ffe066', life: 0.55, maxLife: 0.55, lineWidth: 3.5 });
+    const fxX = eggZone === 'plaza' ? PLAZA_STRIP_RECT.x + eggX : eggX;
+    const fxY = eggZone === 'plaza' ? PLAZA_STRIP_RECT.y + eggY : eggY;
+    pushVfx(fxTarget, { kind: 'ring', x: fxX, y: fxY, r: 62, color: '#ffe066', life: 0.55, maxLife: 0.55, lineWidth: 3.5 });
 
     if (rewardUnitId && UNITS[rewardUnitId]) {
       const def = UNITS[rewardUnitId];
@@ -662,7 +474,7 @@ export class GameSimulation {
     } else {
       const goldGain = Math.max(150, randInt(1, 20 * this.wave) + 260);
       p.gold += goldGain;
-      this._addFloat(fxTarget, eggX, eggY - 18, `🥚 +${goldGain}G!`, '#ffe066', true);
+      this._addFloat(fxTarget, fxX, fxY - 18, `🥚 +${goldGain}G!`, '#ffe066', true);
       this._broadcast(`🥚 眼力惊人！你亲手找到了神秘灵蛋，获得 ${goldGain} 额外金币！`);
     }
     if (this.cb.onHudDirty) this.cb.onHudDirty();
@@ -858,15 +670,15 @@ export class GameSimulation {
   _addOwnedUnit(p, typeId, investedGold) {
     const def = UNITS[typeId];
     const pickY = () => {
-      if (def.row === 'front') return rand(516, 566);
-      if (def.row === 'back')  return rand(406, 446);
-      return rand(460, 504);
+      if (def.row === 'front') return rand(ZONES.rowFront.y1, ZONES.rowFront.y2);
+      if (def.row === 'back')  return rand(ZONES.rowBack.y1, ZONES.rowBack.y2);
+      return rand(ZONES.rowMid.y1, ZONES.rowMid.y2);
     };
-    let ux = rand(ZONES.battleLeft + 44, ZONES.battleRight - 44);
+    let ux = rand(ZONES.battleLeft + 34, ZONES.battleRight - 34);
     let uy = pickY();
     for (let attempt = 0; attempt < 12; attempt++) {
-      if (!p.owned.some(o => Math.hypot(o.x - ux, o.y - uy) < 42)) break;
-      ux = rand(ZONES.battleLeft + 44, ZONES.battleRight - 44);
+      if (!p.owned.some(o => Math.hypot(o.x - ux, o.y - uy) < 40)) break;
+      ux = rand(ZONES.battleLeft + 34, ZONES.battleRight - 34);
       uy = pickY();
     }
     const maxHp = this._calcMaxHp(p, def);
@@ -1152,9 +964,9 @@ export class GameSimulation {
       }
     };
 
-    placeBand(front, 518, 566);
-    placeBand(mid, 462, 502);
-    placeBand(back, 408, 446);
+    placeBand(front, ZONES.rowFront.y1, ZONES.rowFront.y2);
+    placeBand(mid, ZONES.rowMid.y1, ZONES.rowMid.y2);
+    placeBand(back, ZONES.rowBack.y1, ZONES.rowBack.y2);
     return { front: front.length, mid: mid.length, back: back.length };
   }
 
@@ -1208,63 +1020,20 @@ export class GameSimulation {
     }
   }
 
-  sellOwned(unitUid, forBerry = false) {
+  sellOwned(unitUid) {
     const p = this.human;
     const idx = p.owned.findIndex(o => o.uid === unitUid);
     if (idx < 0) return false;
     const u = p.owned[idx];
     const def = UNITS[u.typeId];
     p.owned.splice(idx, 1);
-    if (forBerry) {
-      const gain = Math.max(5, Math.floor(u.invested * 0.5));
-      p.berry += gain;
-      this._addFloat(p, u.x, u.y - 14, `+${gain} 灵果`, '#7ef2a6', true);
-    } else {
-      const gain = Math.max(8, Math.floor(u.invested * 0.85));
-      p.gold += gain;
-      this._addFloat(p, u.x, u.y - 14, `+${gain} 金币`, '#f2cf7c', true);
-    }
+    const gain = Math.max(8, Math.floor(u.invested * 0.85));
+    p.gold += gain;
+    this._addFloat(p, u.x, u.y - 14, `+${gain} 金币`, '#f2cf7c', true);
     if (def.legendary) {
       p.hasLegendary = p.owned.some(o => UNITS[o.typeId]?.legendary);
     }
     sfx.sell();
-    if (this.cb.onHudDirty) this.cb.onHudDirty();
-    return true;
-  }
-
-  hireHarvester() {
-    const p = this.human;
-    if (p.harvesters >= 6 || p.gold < 400) {
-      sfx.catchFail();
-      return false;
-    }
-    p.gold -= 400;
-    p.harvesters++;
-    sfx.catchOk();
-    this._addFloat(p, 900, 140 + (p.harvesters - 1) * 70, '采果工就位!', '#8ff5bd', true);
-    if (this.cb.onHudDirty) this.cb.onHudDirty();
-    return true;
-  }
-
-  upgradeBerryTech(elKey, techKey) {
-    const p = this.human;
-    const tDef = BERRY_TECH_TYPES.find(t => t.key === techKey);
-    if (!tDef || !p.tech[elKey]) return false;
-    const curLvl = p.tech[elKey][techKey];
-    if (curLvl >= tDef.maxLvl) return false;
-    const cost = tDef.baseCost + curLvl * tDef.stepCost;
-    if (p.berry < cost) {
-      sfx.catchFail();
-      return false;
-    }
-    p.berry -= cost;
-    p.tech[elKey][techKey] = curLvl + 1;
-    for (const u of p.owned) {
-      const d = UNITS[u.typeId];
-      u.maxHp = this._calcMaxHp(p, d);
-      u.hp = u.maxHp;
-    }
-    sfx.evolve();
     if (this.cb.onHudDirty) this.cb.onHudDirty();
     return true;
   }
@@ -1284,17 +1053,15 @@ export class GameSimulation {
   // ==================== STAT CALCULATIONS ====================
 
   _calcMaxHp(p, def) {
-    const bonus = (p.tech[def.def]?.hp || 0) * 0.06;
-    return Math.round(def.hp * (1 + bonus));
+    return def.hp;
   }
 
   _calcArmor(p, def) {
-    return def.armor + (p.tech[def.def]?.armor || 0) * 2;
+    return def.armor;
   }
 
   _calcMoveSpeed(p, def) {
-    const raw = def.speed + (p.tech[def.atk]?.mspd || 0) * 35;
-    return Math.max(36, Math.min(142, raw * 0.27));
+    return Math.max(36, Math.min(142, def.speed * 0.27));
   }
 
   _calcAttackRange(def) {
@@ -1302,8 +1069,7 @@ export class GameSimulation {
   }
 
   _calcAttackCooldown(p, def, auraBonus, berserkBonus = 0, frenzyBonus = 0) {
-    const techBonus = (p.tech[def.atk]?.aspd || 0) * 0.07;
-    return Math.max(0.20, def.cd / (1 + techBonus + auraBonus + berserkBonus + frenzyBonus));
+    return Math.max(0.20, def.cd / (1 + auraBonus + berserkBonus + frenzyBonus));
   }
 
   // ==================== MAIN SIMULATION TICK ====================
@@ -1314,15 +1080,6 @@ export class GameSimulation {
 
     for (const p of this.players) {
       if (p.dead) continue;
-
-      if (p.harvesters > 0) {
-        p.harvesterTick += dt;
-        if (p.harvesterTick >= 3.0) {
-          p.harvesterTick -= 3.0;
-          p.berry += p.harvesters * 40;
-          if (p.isHuman && this.cb.onHudDirty) this.cb.onHudDirty();
-        }
-      }
 
       // Stationary wilds in Upper Pen (zero wandering / zero clutter — only playful tap bounce!)
       for (const w of p.wilds) {
@@ -1346,8 +1103,8 @@ export class GameSimulation {
       }
     }
 
-    // Update Central Plaza Boss Raid arena!
-    this._updatePlazaRaid(dt);
+    // Update Central Plaza Hexagram & Egg effects
+    this._updatePlazaEffects(dt);
 
     // AI competition for the hidden Mystic Egg (manual search race!)
     if (this.config.hunt && this.mysticEgg && this.mysticEgg.active) {
@@ -1429,7 +1186,6 @@ export class GameSimulation {
           p.enemies.push(enemy);
         }
       }
-      this._broadcast(`⚔ 第 ${this.wave} 波来袭！【${baseDef.name} Lv.${baseDef.lvl}】×${packCount} 蜂拥进攻！`);
     } else {
       for (const p of this.players) {
         if (p.dead) continue;
@@ -1443,27 +1199,32 @@ export class GameSimulation {
           p.enemies.push(enemy);
         }
       }
+    }
 
-      // Late-Game Escalating Abyssal Surge from Central Plaza Hexagram (every 2 waves from bossUnlockWave + 2)!
-      const isBossSurge = this.plazaBoss && this.plazaBoss.alive && this.wave >= this.bossUnlockWave + 2 && (this.wave - this.bossUnlockWave) % 2 === 0;
-      if (isBossSurge) {
-        const b = this.plazaBoss;
-        const bDef = UNITS[b.typeId];
-        for (const p of this.players) {
-          if (p.dead) continue;
-          const surge = this._makeBattleActor(p, { typeId: b.typeId, x: (ZONES.wallLeft + ZONES.wallRight) * 0.5, y: ZONES.enemySpawnBottom - 8 }, 'enemy');
-          surge.maxHp = Math.round(b.maxHp * 0.55);
-          surge.hp = surge.maxHp;
-          surge.dmg = Math.round(b.dmg * 0.72);
-          surge.isPlazaBoss = true;
-          surge.title = b.title;
-          p.enemies.push(surge);
-        }
-        this._broadcast(`☠ 第${this.wave}波强袭！中央法阵【${b.title}】分身降临全部赛道！`);
-      } else {
-        const leftP = this.players[this.getLeftNeighborIdx(0)];
-        this._broadcast(`⚔ 第 ${this.wave} 波开战！【${leftP.name}】派出 ${this.human.enemies.length} 只镜像军团进攻！`);
+    // WAVE 10+ ESCALATING CENTRAL PLAZA BOSS INVASION!
+    // Every single wave from Wave 10 onward, the Central Hexagram Boss invades EVERY alive player's own battlefield!
+    if (this.wave >= this.bossUnlockWave) {
+      const targetTier = this.wave - this.bossUnlockWave + 1;
+      if (!this.plazaBoss || this.plazaBoss.tier !== targetTier) {
+        this._preparePlazaBoss(targetTier);
       }
+      const b = this.plazaBoss;
+      this.bossInvasionPulse = 2.4;
+      pushVfx(this.plazaEffects, { kind: 'pillar', x: PLAZA_HEX_WORLD.x, y: PLAZA_HEX_WORLD.y, color: '#ff3b5c', width: 78, life: 0.95, maxLife: 0.95 });
+      pushVfx(this.plazaEffects, { kind: 'ring', x: PLAZA_HEX_WORLD.x, y: PLAZA_HEX_WORLD.y, r: 210, color: '#ff3b5c', life: 0.8, maxLife: 0.8, lineWidth: 5 });
+      for (const p of this.players) {
+        if (p.dead) continue;
+        this._spawnInvadingBossForPlayer(p, b);
+      }
+      if (this.cb.onShake) this.cb.onShake(8);
+      this._broadcast(`☠ 第${this.wave}波魔窟降临！中央法阵【${b.title}】(HP ${b.maxHp.toLocaleString()}) 杀入全部存活玩家战场，突防扣 ${b.leakLives} 命！`);
+    } else if (this.config.mode === 'survival') {
+      const waveIdx = Math.min(SURVIVAL_WAVES.length - 1, this.wave - 1);
+      const baseDef = UNITS[SURVIVAL_WAVES[waveIdx]] || UNITS.ember_hound_1;
+      this._broadcast(`⚔ 第 ${this.wave} 波来袭！【${baseDef.name} Lv.${baseDef.lvl}】蜂拥进攻！`);
+    } else {
+      const leftP = this.players[this.getLeftNeighborIdx(0)];
+      this._broadcast(`⚔ 第 ${this.wave} 波开战！【${leftP.name}】派出 ${this.human.enemies.length} 只镜像军团进攻！`);
     }
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('battle');
@@ -1727,25 +1488,21 @@ export class GameSimulation {
             vy += (sy / sd) * 56;
           }
         }
-        if (isPlazaRaid) {
-          u.x = Math.max(95, Math.min(780, u.x + vx * dt));
-          u.y = Math.max(110, Math.min(625, u.y + vy * dt));
-        } else {
-          u.x = Math.max(ZONES.battleLeft + 24, Math.min(ZONES.battleRight - 24, u.x + vx * dt));
-          u.y = Math.max(ZONES.battleTop + 8, Math.min(ZONES.battleBottom - 10, u.y + vy * dt));
-        }
-      } else if (side === 'enemy' && !isPlazaRaid) {
+        u.x = Math.max(ZONES.battleLeft + 24, Math.min(ZONES.battleRight - 24, u.x + vx * dt));
+        u.y = Math.max(ZONES.battleTop + 8, Math.min(ZONES.battleBottom - 10, u.y + vy * dt));
+      } else if (side === 'enemy') {
         u.isMoving = true;
         u.walkPhase += dt * (effSpeed * 0.22);
         u.y -= effSpeed * 1.15 * dt;
         if (u.y <= ZONES.battleTop + 8) {
           u.hp = -9999;
           u.leaked = true;
-          const lifeLoss = u.isPlazaBoss ? 3 : 1;
+          const lifeLoss = u.isPlazaBoss ? (u.leakLives || 3) : 1;
           lanePlayer.lives = Math.max(0, lanePlayer.lives - lifeLoss);
           if (lanePlayer.isHuman) {
             sfx.leak();
-            this._addFloat(lanePlayer, u.x, ZONES.fenceY + 8, `漏怪 -${lifeLoss}命!`, '#ff4d4d', true);
+            if (u.isPlazaBoss && this.cb.onShake) this.cb.onShake(10);
+            this._addFloat(lanePlayer, u.x, ZONES.fenceY + 8, u.isPlazaBoss ? `☠ 霸主突防 -${lifeLoss}命!` : `漏怪 -${lifeLoss}命!`, '#ff4d4d', true);
           }
           if (this.cb.onHudDirty) this.cb.onHudDirty();
         }
@@ -2485,16 +2242,37 @@ export class GameSimulation {
 
         if (side === 'enemy' && uDef) {
           this._recordKill(lanePlayer, killer);
-          const cap = 160 + this.wave * 40;
-          if (lanePlayer.waveBountyEarned < cap) {
-            const bounty = u.isPlazaBoss ? 120 : (uDef.isMega ? 25 : (uDef.isMaxNormal ? 12 : (uDef.stage >= 2 ? 6 : 3)));
-            lanePlayer.gold += bounty;
-            lanePlayer.waveBountyEarned += bounty;
+          if (u.isPlazaBoss) {
+            const reward = u.goldReward || 650;
+            lanePlayer.gold += reward;
+            spawnMegaBurst(lanePlayer, u.x, u.y);
             if (lanePlayer.isHuman) {
-              if (lanePlayer.floatTexts.length < 28 && (bounty >= 6 || Math.random() < 0.42)) {
-                this._addFloat(lanePlayer, u.x, u.y - 20, `+${bounty}G`, '#ffe082', bounty >= 12);
+              this.bossesSlain++;
+              sfx.megaEvolve();
+              if (this.cb.onShake) this.cb.onShake(9);
+              let bonusStr = '';
+              if ((u.bossTier || 1) % 2 === 0) {
+                const rid = RELIC_EXCLUSIVES[(Math.floor((u.bossTier || 2) / 2) - 1) % RELIC_EXCLUSIVES.length];
+                if (rid && UNITS[rid]) {
+                  lanePlayer.pendingEggUnits.push(rid);
+                  bonusStr = ` + 掉落限定【${UNITS[rid].name}】`;
+                }
               }
-              if (Math.random() < 0.35) sfx.coin();
+              this._addFloat(lanePlayer, u.x, u.y - 28, `🏆 斩杀霸主 +${reward}G!`, '#ffe066', true);
+              this._broadcast(`🏆 成功守住！【${u.title || uDef.name}】被你的军团斩杀，赢得 +${reward}G${bonusStr}！`);
+            }
+          } else {
+            const cap = 160 + this.wave * 40;
+            if (lanePlayer.waveBountyEarned < cap) {
+              const bounty = uDef.isMega ? 25 : (uDef.isMaxNormal ? 12 : (uDef.stage >= 2 ? 6 : 3));
+              lanePlayer.gold += bounty;
+              lanePlayer.waveBountyEarned += bounty;
+              if (lanePlayer.isHuman) {
+                if (lanePlayer.floatTexts.length < 28 && (bounty >= 6 || Math.random() < 0.42)) {
+                  this._addFloat(lanePlayer, u.x, u.y - 20, `+${bounty}G`, '#ffe082', bounty >= 12);
+                }
+                if (Math.random() < 0.35) sfx.coin();
+              }
             }
           }
         }
@@ -2664,29 +2442,24 @@ export class GameSimulation {
     // Spawn a fresh hidden Mystic Egg somewhere across the 10 lanes or Central Plaza!
     if (this.config.hunt) this._spawnMysticEgg();
 
-    // Escalating Central Plaza Hexagram Boss Spawns ("后期图片上这个区会刷出怪 一次比一次强")!
-    let bossSpawnedNow = false;
+    // Starting Wave 10, every single wave manifests a strictly stronger Boss on the Central Plaza Hexagram (previewed during prep, then invades ALL alive players' arenas when battle starts)!
+    let bossPreparedNow = false;
     if (this.wave >= this.bossUnlockWave) {
-      if (!this.plazaBoss || !this.plazaBoss.alive) {
-        this._spawnPlazaBoss(this.plazaBossTier + 1);
-        bossSpawnedNow = true;
-      } else if ((this.wave - this.bossUnlockWave) % 3 === 0) {
-        // Boss escalates even if left undefeated for 3 waves — grows stronger!
-        this._spawnPlazaBoss(this.plazaBossTier + 1);
-        bossSpawnedNow = true;
-      }
+      this._preparePlazaBoss(this.wave - this.bossUnlockWave + 1);
+      bossPreparedNow = true;
     }
 
     for (const p of this.players) {
       if (!p.isHuman && !p.dead) this._runAIPrep(p, false);
     }
 
-    if (!bossSpawnedNow) {
+    if (!bossPreparedNow) {
       const incomeMsg = this.wave - 1 <= this.incomeCapWave
         ? `+${this.config.income * (this.wave - 1)}G`
         : `停薪期`;
-      const eggMsg = this.config.hunt ? ' · 🥚神秘灵蛋已随机藏匿全图' : '';
-      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 祭坛7格已刷新${eggMsg}${mvpText}`);
+      const eggMsg = this.config.hunt ? ' · 🥚神秘灵蛋已藏匿全图' : '';
+      const bossHint = this.wave === this.bossUnlockWave - 1 ? ' · ⚠下波起魔窟霸主降临!' : '';
+      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 祭坛7格已刷新${eggMsg}${bossHint}${mvpText}`);
     }
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('prep');
@@ -2694,19 +2467,6 @@ export class GameSimulation {
   }
 
   _runAIPrep(p, isOpening) {
-    if (p.harvesters < 3 && p.gold >= 1400 && Math.random() < 0.35) {
-      p.gold -= 400;
-      p.harvesters++;
-    }
-    if (p.berry >= 450) {
-      const el = p.finders[0] === 'random' ? ELEMENT_CYCLE[p.idx % 7] : p.finders[0];
-      const tKey = ['hp', 'aspd', 'armor'][randInt(0, 2)];
-      if (p.tech[el][tKey] < 5) {
-        p.berry -= 450;
-        p.tech[el][tKey]++;
-      }
-    }
-
     const targetCount = Math.min(28, isOpening ? randInt(12, 16) : Math.min(26, 12 + Math.floor(this.wave * 1.1)));
     let safety = 0;
     while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 24) {

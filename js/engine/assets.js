@@ -19,7 +19,7 @@ export const SPRITE_KEYS = [
   // Void, Poison & Original Relics (13)
   'void_wraith', 'astral_mage', 'shadow_blade', 'void_sovereign',
   'astral_dragon', 'eclipse_overlord', 'plasma_mine', 'ash_imp',
-  'harvester_golem', 'soul_orb', 'verdant_lord', 'relic_seal',
+  'soul_orb', 'verdant_lord', 'relic_seal',
 ];
 
 export function getSpriteKeyForUnit(unitDef) {
@@ -40,6 +40,7 @@ export function getSpriteUrlForUnit(unitDef) {
 class AssetStore {
   constructor() {
     this.bg = {};
+    this.biomes = {};
     this.sprites = {};
     this.loaded = 0;
     this.total = 0;
@@ -47,17 +48,24 @@ class AssetStore {
 
   preload() {
     const bgMap = {
-      lane: 'assets/bg/bg_lane.jpg',
       plaza: 'assets/bg/bg_plaza.jpg',
       lobby: 'assets/bg/bg_lobby.jpg',
     };
-    this.total = Object.keys(bgMap).length + SPRITE_KEYS.length;
+    const biomeCount = 10;
+    this.total = Object.keys(bgMap).length + biomeCount + SPRITE_KEYS.length;
 
     for (const [k, url] of Object.entries(bgMap)) {
       const img = new Image();
       img.onload = () => { this.loaded++; };
       img.src = url;
       this.bg[k] = img;
+    }
+
+    for (let i = 0; i < biomeCount; i++) {
+      const img = new Image();
+      img.onload = () => { this.loaded++; };
+      img.src = `assets/bg/biomes/biome_${i}.jpg`;
+      this.biomes[i] = img;
     }
 
     for (const key of SPRITE_KEYS) {
@@ -70,6 +78,11 @@ class AssetStore {
 
   getBg(key) {
     const img = this.bg[key];
+    return img && img.complete && img.naturalWidth > 0 ? img : null;
+  }
+
+  getBiomeBg(idx) {
+    const img = this.biomes[idx % 10];
     return img && img.complete && img.naturalWidth > 0 ? img : null;
   }
 

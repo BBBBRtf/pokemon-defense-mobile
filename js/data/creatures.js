@@ -45,13 +45,6 @@ export const ROW_INFO = {
   back:  { key: 'back',  label: '推荐后排', short: '后排', color: '#c084fc', icon: '🏹' },
 };
 
-export const BERRY_TECH_TYPES = [
-  { key: 'hp',    zh: '生命强化', desc: '+6% 最大生命', baseCost: 100, stepCost: 50, maxLvl: 10 },
-  { key: 'armor', zh: '护甲锻造', desc: '+2 护甲减伤', baseCost: 100, stepCost: 50, maxLvl: 10 },
-  { key: 'aspd',  zh: '狂热攻速', desc: '+7% 攻击速度', baseCost: 120, stepCost: 60, maxLvl: 10 },
-  { key: 'mspd',  zh: '疾风移速', desc: '+35 移动速度', baseCost: 80,  stepCost: 40, maxLvl: 10 },
-];
-
 export const PASSIVE_INFO = {
   global_burn: {
     id: 'global_burn',
@@ -1119,17 +1112,17 @@ export const MEGA_ALTAR_SLOTS = ELEMENT_CYCLE.map(elKey => {
   return candidates;
 });
 
-// Escalating Central Plaza Hexagram Boss Roster ("后期图片上这个区会刷出怪 一次比一次强")
-// Spawns right inside the glowing hexagram circle in Central Plaza from Wave 5 onward, scaling endlessly stronger!
+// Escalating Wave 10+ Central Plaza Hexagram Boss Roster!
+// Starting Wave 10, every wave manifests a strictly stronger Boss in Central Plaza and invades ALL alive players' arenas!
 export const PLAZA_BOSS_ROSTER = [
-  { typeId: 'magma_brute_3',     title: '一阶遗迹炎魔',   hpMult: 1.6,  dmgMult: 1.15, goldReward: 650,  berryReward: 220 },
-  { typeId: 'frost_golem_3',     title: '二阶永冬巨像',   hpMult: 2.3,  dmgMult: 1.35, goldReward: 950,  berryReward: 320 },
-  { typeId: 'thunder_drake_2',   title: '三阶暴雷魔龙',   hpMult: 3.1,  dmgMult: 1.55, goldReward: 1300, berryReward: 440 },
-  { typeId: 'inferno_wyrm_2',    title: '四阶炼狱炎龙王', hpMult: 3.4,  dmgMult: 1.55, goldReward: 1700, berryReward: 560 },
-  { typeId: 'frost_phoenix_2',   title: '五阶绝零冰凰皇', hpMult: 4.2,  dmgMult: 1.75, goldReward: 2200, berryReward: 700 },
-  { typeId: 'obsidian_god_mega', title: '六阶MEGA黑曜皇', hpMult: 3.2,  dmgMult: 1.45, goldReward: 2800, berryReward: 900 },
-  { typeId: 'chrono_dragon_mega',title: '七阶MEGA时空神', hpMult: 4.2,  dmgMult: 1.65, goldReward: 3500, berryReward: 1150 },
-  { typeId: 'eclipse_overlord_mega', title: '终末苍穹星神', hpMult: 5.5, dmgMult: 1.9, goldReward: 4500, berryReward: 1500 },
+  { typeId: 'magma_brute_3',         title: '一阶魔窟炎魔',   hpMult: 2.6,  dmgMult: 1.45, goldReward: 750,  leakLives: 3 },
+  { typeId: 'frost_golem_3',         title: '二阶永冬巨像',   hpMult: 3.4,  dmgMult: 1.65, goldReward: 1050, leakLives: 3 },
+  { typeId: 'thunder_drake_2',       title: '三阶暴雷魔龙',   hpMult: 4.5,  dmgMult: 1.85, goldReward: 1400, leakLives: 3 },
+  { typeId: 'inferno_wyrm_2',        title: '四阶炼狱炎龙王', hpMult: 5.0,  dmgMult: 1.95, goldReward: 1800, leakLives: 4 },
+  { typeId: 'frost_phoenix_2',       title: '五阶绝零冰凰皇', hpMult: 6.2,  dmgMult: 2.15, goldReward: 2300, leakLives: 4 },
+  { typeId: 'obsidian_god_mega',     title: '六阶MEGA黑曜皇', hpMult: 4.4,  dmgMult: 1.75, goldReward: 2900, leakLives: 4 },
+  { typeId: 'chrono_dragon_mega',    title: '七阶MEGA时空神', hpMult: 5.8,  dmgMult: 2.0,  goldReward: 3600, leakLives: 5 },
+  { typeId: 'eclipse_overlord_mega', title: '终末苍穹星神',   hpMult: 7.4,  dmgMult: 2.35, goldReward: 4600, leakLives: 5 },
 ];
 
 // Progressive Survival Wave Bosses (30 curated waves: Lv.1 swarms -> Stage 2 -> Lv.100 MAX -> MEGA Boss Climax!)

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
   <link rel="icon" href="assets/sprites/relic_seal.png" type="image/png" />
-  <link rel="stylesheet" href="css/style.css?v=6" />
+  <link rel="stylesheet" href="css/style.css?v=7" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
@@ -94,10 +94,6 @@
             <span class="coin-dot"></span>
             <span id="res-gold">2,500</span>
           </div>
-          <div class="stat-badge berry" title="灵果 Essence">
-            <span class="berry-dot"></span>
-            <span id="res-berry">0</span>
-          </div>
           <div class="stat-badge master" title="太古神印上限（限1只神兽）">
             <img src="assets/sprites/relic_seal.png" class="tiny-orb-ico" alt="" />
             <span id="res-legend">0/1</span>
@@ -110,7 +106,7 @@
         </div>
       </header>
 
-      <!-- ZONE 2: FULL-HEIGHT UNOBSTRUCTED TOUCH BATTLEFIELD STAGE (Pinch-Zoom + Pan!) -->
+      <!-- ZONE 2: FULL-HEIGHT UNOBSTRUCTED SEAMLESS FULL-WORLD STAGE (Pinch-Zoom + Pan Across All 10 Biomes!) -->
       <main class="battle-stage" id="battle-stage">
         <canvas id="game-canvas"></canvas>
 
@@ -130,35 +126,35 @@
           </button>
         </div>
 
-        <!-- Compact One-Handed Zoom Controls (Plus full 2-finger pinch-to-zoom & wheel zoom!) -->
+        <!-- Compact One-Handed Full-World Zoom Controls (Plus 2-finger pinch-to-zoom & wheel zoom!) -->
         <div class="zoom-controls" aria-label="缩放视角">
           <button id="btn-zoom-in" class="zoom-btn" title="放大视角">＋</button>
-          <button id="btn-zoom-reset" class="zoom-btn zoom-val" title="还原视角">1.0×</button>
-          <button id="btn-zoom-out" class="zoom-btn" title="缩小视角">－</button>
+          <button id="btn-zoom-reset" class="zoom-btn zoom-val" title="回到我方 / 切换视角">1.0×</button>
+          <button id="btn-zoom-out" class="zoom-btn" title="缩小视角（可拉小看全图）">－</button>
+          <button id="btn-zoom-world" class="zoom-btn zoom-world-btn" title="一键全图总览 / 回我方">全图</button>
         </div>
 
-        <!-- Compact Docked 10-Lane Minimap (Spoiler-free for Manual Mystic Egg Hunting!) -->
+        <!-- Compact Docked 10-Biome Minimap (Spoiler-free with live camera viewport box!) -->
         <div class="desktop-minimap-dock" id="minimap-panel">
           <div class="mm-panel-head">
-            <span>10赛道小地图 · 自行寻蛋</span>
+            <span>全图小地图 · 自行寻蛋</span>
             <button id="btn-close-map" class="mm-close-btn">✕</button>
           </div>
           <canvas id="minimap-canvas" width="164" height="164"></canvas>
           <div class="minimap-bar">
             <button id="btn-cam-home" class="mm-btn active">我方</button>
             <button id="btn-cam-left" class="mm-btn">左邻</button>
-            <button id="btn-cam-right" class="mm-btn">右邻</button>
             <button id="btn-cam-plaza" class="mm-btn">广场</button>
+            <button id="btn-cam-world" class="mm-btn">全图</button>
           </div>
         </div>
 
         <!-- Compact Broadcast Ribbon -->
         <div id="broadcast-banner" class="broadcast-banner hidden"></div>
 
-        <!-- Spectating Other Lane / Central Plaza Banner (with Boss Raid CTA!) -->
+        <!-- Spectating Other Biome / Central Plaza / Full World Banner -->
         <div id="spectate-banner" class="spectate-banner hidden">
-          <span id="spectate-text">中央遗迹广场</span>
-          <button id="btn-raid-plaza-boss" class="boss-raid-btn hidden">⚔ 派军团讨伐</button>
+          <span id="spectate-text">全图总览 · 10大秘境场景</span>
           <button id="btn-return-home" class="skip-wave-btn">回我方</button>
         </div>
 
@@ -196,18 +192,18 @@
             <span class="nab-ico">🔮</span>
             <span id="finder-btn-label" class="nab-lbl">搜寻:随机</span>
           </button>
-          <button id="btn-open-berry" class="nav-action-btn">
-            <span class="nab-ico">🫐</span>
-            <span class="nab-lbl">灵果科技</span>
-          </button>
           <button id="btn-open-altar" class="nav-action-btn mega-nav">
             <span class="nab-ico">🌟</span>
             <span class="nab-lbl">超进祭坛</span>
             <span id="altar-ready-badge" class="nav-badge mega hidden">0</span>
           </button>
           <button id="btn-goto-plaza" class="nav-action-btn plaza-nav">
-            <span class="nab-ico">🗺</span>
+            <span class="nab-ico">🏛</span>
             <span id="plaza-nav-label" class="nab-lbl">中央广场</span>
+          </button>
+          <button id="btn-world-overview" class="nav-action-btn overview-nav">
+            <span class="nab-ico">🗺</span>
+            <span id="overview-nav-label" class="nab-lbl">全图总览</span>
           </button>
         </div>
 
@@ -267,28 +263,7 @@
         <div class="sheet-footer-chain">荒兽→雷霆→霜水→烈焰→翠毒→虚空→岩钢→荒兽 | 每波自动刷新7格超进位</div>
       </div>
 
-      <!-- Sheet 3: Essence Harvester & Elemental Tech -->
-      <div id="drawer-berry" class="game-sheet hidden">
-        <div class="sheet-handle"></div>
-        <div class="sheet-header">
-          <div>
-            <div class="sheet-title">🫐 灵果林 & 7系属性科技</div>
-            <div class="sheet-sub">雇佣采果工采集灵果，强化全队对应系别</div>
-          </div>
-          <button class="sheet-close" data-close="drawer-berry">✕</button>
-        </div>
-        <div class="harvester-bar">
-          <div>
-            <div class="hb-title">采果工 × <span id="berry-harvester-count">0 / 6</span></div>
-            <div class="hb-sub">每名采果工每 3 秒采集 +40 灵果</div>
-          </div>
-          <button id="btn-hire-harvester" class="mini-gold-btn">雇佣 (400G)</button>
-        </div>
-        <div id="berry-el-tabs" class="berry-el-tabs"></div>
-        <div id="berry-tech-list" class="sheet-scroll-list"></div>
-      </div>
-
-      <!-- Sheet 4: 2 Summoning Finder Totems -->
+      <!-- Sheet 3: 2 Summoning Finder Totems -->
       <div id="drawer-finder" class="game-sheet compact hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
@@ -454,7 +429,7 @@
           <div class="type-rules-grid">
             <div class="tr-box"><strong>克制循环：</strong>顺时针克制造成 <span class="gold-text">200% 伤害</span>，逆时针被克仅 <span class="red-text">50% 伤害</span>。</div>
             <div class="tr-box"><strong>超级进化规则：</strong>须先将特定灵兽升满至 <b>Lv.100</b>，且本波中央广场 7 格祭坛刷新到它时即可免费超进！</div>
-            <div class="tr-box"><strong>中央广场霸主 & 寻蛋：</strong>后期中央法阵会不断刷出越来越强的遗迹霸主；神秘灵蛋随机藏在全图各赛道/广场角落，双指缩放拖动亲自寻找！</div>
+            <div class="tr-box"><strong>第10波魔窟霸主 & 全图寻蛋：</strong>第10波起每波中央法阵都会向全图所有存活玩家派出越来越强的魔窟霸主分出胜负；支持双指拉小看全图10大独立场景，手动全图寻蛋！</div>
           </div>
         </div>
       </div>
@@ -476,6 +451,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=6"></script>
+  <script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>
