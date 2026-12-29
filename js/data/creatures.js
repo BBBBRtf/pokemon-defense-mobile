@@ -252,24 +252,18 @@ export const SPRITE_ANIM_STYLE = {
 };
 
 // Curated MEGA-Eligible Species (STRICTLY 15 specific iconic families out of 45!):
-// Each of the 7 elements has ONLY 1 Lv.1 growth core + 1 Mythic/Semi-Mythic boss (14 altar cores)
-// plus 1 ultra-rare egg-exclusive Relic Overlord (eclipse_overlord).
-// All other 30 families are tactical troops ("小兵小将") capping cleanly at Lv.100!
+// Strictly Curated 8 Iconic MEGA Aces (45 total families -> ONLY 8 can MEGA Evolve!):
+// 1 iconic Lv.1 growth core per each of the 7 elements + 1 ultra-rare hidden egg-relic apex (eclipse_overlord).
+// All other 37 families (supporting troops & elites) cap cleanly at Lv.100 so MEGA feels rare, exciting, and well-paced!
 export const MEGA_ELIGIBLE_FAMILIES = new Set([
-  // 1. Fire (烈焰)
-  'ash_imp', 'inferno_wyrm',
-  // 2. Lightning (雷霆)
-  'mag_coil', 'thunder_drake',
-  // 3. Water (霜水)
-  'frost_golem', 'frost_phoenix',
-  // 4. Grass (翠毒)
-  'thorn_ent', 'emerald_wyrm',
-  // 5. Psychic (虚空) + hidden egg relic
-  'void_wraith', 'void_sovereign', 'eclipse_overlord',
-  // 6. Fighter (岩钢)
-  'iron_titan', 'obsidian_god',
-  // 7. Normal (荒兽)
-  'stone_wyvern', 'chrono_dragon',
+  'ash_imp',          // 1. Fire (烈焰)
+  'mag_coil',         // 2. Lightning (雷霆)
+  'frost_golem',      // 3. Water (霜水)
+  'thorn_ent',        // 4. Grass (翠毒)
+  'void_wraith',      // 5. Psychic (虚空)
+  'iron_titan',       // 6. Fighter (岩钢)
+  'stone_wyvern',     // 7. Normal (荒兽)
+  'eclipse_overlord', // 8. Hidden Egg Relic (秘境限定至高神)
 ]);
 
 // Restrained Role Distribution for Supporting Lv.1 Troops ("小兵小将"):
@@ -1213,35 +1207,37 @@ export const LEGENDARIES = BUILT.legendaries;
 export const SEMI_LEGENDARIES = BUILT.semiLegendaries;
 export const RELIC_EXCLUSIVES = BUILT.relicExclusives;
 
-// Authentic PC 7-Pedestal Rotating MEGA Evolution Altar (1 pedestal per element, refreshes every wave!)
-// Strict PC Rules:
-//   1. Only SPECIFIC Lv.100 MAX creatures matching one of the 7 pedestals currently refreshed THIS wave can MEGA Evolve!
-//   2. Built directly from UNITS so every single family's Lv.100 MAX -> MEGA path is represented cleanly.
-export const MEGA_ALTAR_SLOTS = ELEMENT_CYCLE.map(elKey => {
-  const candidates = Object.values(UNITS)
-    .filter(u => u.isMaxNormal && u.megaId && UNITS[u.megaId] && u.atk === elKey)
-    .map(u => ({
-      needId: u.id,
-      needName: u.name,
-      megaId: u.megaId,
-      megaName: UNITS[u.megaId].name,
-      el: elKey,
-      isElite: Boolean(u.legendary || u.semiLegendary || u.relicOnly),
-    }));
-  return candidates;
-});
+// Curated pool of all 8 MEGA evolution formulas (4 of the 7 stone pedestals awaken randomly each wave!)
+export const MEGA_ALTAR_POOL = Object.values(UNITS)
+  .filter(u => u.isMaxNormal && u.megaId && UNITS[u.megaId])
+  .map(u => ({
+    needId: u.id,
+    needName: u.name,
+    megaId: u.megaId,
+    megaName: UNITS[u.megaId].name,
+    el: u.atk,
+    isElite: Boolean(u.legendary || u.semiLegendary || u.relicOnly),
+  }));
 
-// Escalating Wave 10+ Central Plaza Hexagram Boss Roster!
-// Starting Wave 10, every wave manifests a strictly stronger (~1.4x) Boss in Central Plaza and invades ALL alive players' arenas!
+export const MEGA_ALTAR_SLOTS = ELEMENT_CYCLE.map(elKey =>
+  MEGA_ALTAR_POOL.filter(c => c.el === elKey)
+);
+
+// Gentle-Start, Smooth Slow-Burn Wave 10+ Central Plaza Boss Roster (12 curated tiers, ~1.30x/wave)!
+// Wave 10 first boss is approachable & rewarding (6,500 HP, -2 lives) so players get hooked climbing deeper every wave!
 export const PLAZA_BOSS_ROSTER = [
-  { typeId: 'magma_brute_3',         title: '一阶·魔窟炎魔',   hp: 18500,  dmg: 320,  armor: 12, goldReward: 420,  leakLives: 3 },
-  { typeId: 'frost_golem_3',         title: '二阶·永冬巨像',   hp: 26500,  dmg: 420,  armor: 15, goldReward: 520,  leakLives: 3 },
-  { typeId: 'thunder_drake_2',       title: '三阶·暴雷魔龙',   hp: 37500,  dmg: 540,  armor: 18, goldReward: 650,  leakLives: 4 },
-  { typeId: 'inferno_wyrm_2',        title: '四阶·炼狱炎龙王', hp: 52500,  dmg: 690,  armor: 21, goldReward: 800,  leakLives: 4 },
-  { typeId: 'frost_phoenix_2',       title: '五阶·绝零冰凰皇', hp: 73000,  dmg: 860,  armor: 24, goldReward: 980,  leakLives: 5 },
-  { typeId: 'obsidian_god_mega',     title: '六阶·MEGA黑曜皇', hp: 100000, dmg: 1080, armor: 27, goldReward: 1200, leakLives: 5 },
-  { typeId: 'chrono_dragon_mega',    title: '七阶·MEGA时空神', hp: 136000, dmg: 1350, armor: 30, goldReward: 1450, leakLives: 6 },
-  { typeId: 'eclipse_overlord_mega', title: '终末·苍穹星神',   hp: 182000, dmg: 1680, armor: 34, goldReward: 1750, leakLives: 6 },
+  { typeId: 'magma_brute_2',         title: '一阶·魔窟斥候',   hp: 6500,   dmg: 135,  armor: 5,  goldReward: 280,  leakLives: 2 },
+  { typeId: 'frost_golem_2',         title: '二阶·霜岩守卫',   hp: 9000,   dmg: 170,  armor: 7,  goldReward: 340,  leakLives: 2 },
+  { typeId: 'magma_brute_3',         title: '三阶·炎魔统领',   hp: 12400,  dmg: 215,  armor: 9,  goldReward: 410,  leakLives: 2 },
+  { typeId: 'frost_golem_3',         title: '四阶·永冬巨像',   hp: 17000,  dmg: 270,  armor: 11, goldReward: 490,  leakLives: 3 },
+  { typeId: 'thunder_drake_2',       title: '五阶·暴雷魔龙',   hp: 23000,  dmg: 340,  armor: 13, goldReward: 580,  leakLives: 3 },
+  { typeId: 'inferno_wyrm_2',        title: '六阶·炼狱炎龙王', hp: 31000,  dmg: 420,  armor: 15, goldReward: 690,  leakLives: 3 },
+  { typeId: 'frost_phoenix_2',       title: '七阶·绝零冰凰皇', hp: 41500,  dmg: 520,  armor: 18, goldReward: 820,  leakLives: 4 },
+  { typeId: 'obsidian_god_2',        title: '八阶·黑曜战神',   hp: 55000,  dmg: 640,  armor: 20, goldReward: 980,  leakLives: 4 },
+  { typeId: 'chrono_dragon_2',       title: '九阶·太古星龙',   hp: 72000,  dmg: 780,  armor: 23, goldReward: 1160, leakLives: 4 },
+  { typeId: 'iron_titan_mega',       title: '十阶·MEGA苍岩神', hp: 94000,  dmg: 950,  armor: 26, goldReward: 1380, leakLives: 5 },
+  { typeId: 'ash_imp_mega',          title: '十一阶·MEGA炎帝', hp: 122000, dmg: 1150, armor: 29, goldReward: 1620, leakLives: 5 },
+  { typeId: 'eclipse_overlord_mega', title: '终末·苍穹星神',   hp: 158000, dmg: 1380, armor: 33, goldReward: 1900, leakLives: 6 },
 ];
 
 // Progressive Survival Wave Bosses (30 curated waves: Lv.1 swarms -> Stage 2 -> Lv.100 MAX -> MEGA Boss Climax!)
@@ -1251,7 +1247,7 @@ export const SURVIVAL_WAVES = [
   'venom_hydra_2', 'frost_golem_2', 'mag_coil_2', 'ash_imp_2', 'astral_mage_2',
   'iron_titan_2', 'war_bear_2', 'spark_lynx_2', 'abyss_siren_2', 'magma_brute_2',
   'thunder_drake_1', 'glacial_wolf_1', 'flame_phoenix_1', 'astral_dragon_1', 'steel_serpent_1',
-  'mag_coil_3', 'frost_golem_3', 'ash_imp_3', 'frost_phoenix_mega', 'eclipse_overlord_mega',
+  'mag_coil_3', 'frost_golem_3', 'ash_imp_3', 'frost_golem_mega', 'eclipse_overlord_mega',
 ];
 
 // Export compact family list for the in-game Creature Codex / Mega Evolution Guide!

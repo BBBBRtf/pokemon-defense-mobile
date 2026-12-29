@@ -4,26 +4,26 @@
 export const LANE_W = 600;
 export const LANE_H = 800;
 
-// Local coordinate zones inside each 600x800 player arena (aligned to biome_0..9.jpg!)
+// Local coordinate zones inside each 600x800 player arena (pixel-aligned to biome_0..9.jpg!)
 export const ZONES = {
-  wallLeft: 66,
-  wallRight: 534,
-  wildTop: 84,
-  wildBottom: 300,
-  fenceY: 344,
-  battleTop: 388,
-  battleBottom: 726,
-  battleLeft: 68,
-  battleRight: 532,
-  enemySpawnTop: 648,
-  enemySpawnBottom: 710,
+  wallLeft: 104,
+  wallRight: 496,
+  wildTop: 112,
+  wildBottom: 274,
+  fenceY: 336,
+  battleTop: 382,
+  battleBottom: 680,
+  battleLeft: 100,
+  battleRight: 500,
+  enemySpawnTop: 624,
+  enemySpawnBottom: 672,
   totems: [
-    { x: 192, y: 344 },
-    { x: 408, y: 344 },
+    { x: 206, y: 336 },
+    { x: 394, y: 336 },
   ],
-  rowBack:  { y1: 404, y2: 460 },
-  rowMid:   { y1: 470, y2: 530 },
-  rowFront: { y1: 540, y2: 604 },
+  rowBack:  { y1: 396, y2: 452 },
+  rowMid:   { y1: 462, y2: 522 },
+  rowFront: { y1: 532, y2: 594 },
 };
 
 // 10 Unique Player Biome Scenes (Top Row: P0..P4, Bottom Row: P5..P9)
@@ -99,15 +99,15 @@ export const PLAZA_HEX_WORLD = {
   y: PLAZA_CORE_RECT.y + PLAZA_HEX_LOCAL.y, // 1242
 };
 
-// 7 Rotating MEGA Pedestals on the right painted stone pavilion of bg_plaza.jpg (world coordinates!)
+// 7 Rotating MEGA Pedestals pinned to the exact golden-rune centers of the 7 stone plinths in bg_plaza.jpg (1280x680)!
 const PLAZA_PEDESTALS_LOCAL = [
-  { x: 960,  y: Math.round(234 * (PLAZA_H / 720)) }, // #1 Normal
-  { x: 1126, y: Math.round(234 * (PLAZA_H / 720)) }, // #2 Lightning
-  { x: 960,  y: Math.round(350 * (PLAZA_H / 720)) }, // #3 Water
-  { x: 1126, y: Math.round(350 * (PLAZA_H / 720)) }, // #4 Fire
-  { x: 960,  y: Math.round(466 * (PLAZA_H / 720)) }, // #5 Grass
-  { x: 1126, y: Math.round(466 * (PLAZA_H / 720)) }, // #6 Psychic
-  { x: 1094, y: Math.round(582 * (PLAZA_H / 720)) }, // #7 Fighter
+  { x: 890,  y: 178 }, // #1 Top-Left stone pedestal
+  { x: 1004, y: 178 }, // #2 Top-Right stone pedestal
+  { x: 908,  y: 250 }, // #3 Mid-Upper-Left stone pedestal
+  { x: 1029, y: 250 }, // #4 Mid-Upper-Right stone pedestal
+  { x: 928,  y: 332 }, // #5 Mid-Lower-Left stone pedestal
+  { x: 1058, y: 332 }, // #6 Mid-Lower-Right stone pedestal
+  { x: 1018, y: 420 }, // #7 Bottom stone pedestal
 ];
 
 export const PLAZA_PEDESTALS_WORLD = PLAZA_PEDESTALS_LOCAL.map((pt, slotIdx) => ({

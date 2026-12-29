@@ -58,14 +58,29 @@ const PACE_LABELS = {
 };
 
 const MODE_SUMMARIES = {
-  fast_duel: '极速决斗 · 初始750金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 3%利息',
-  duel:      '标准决斗 · 初始450金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 5%利息',
-  survival:  '无尽生存 · 初始650金 · 25野生 · 第10波起每波霸主强袭 · 8%高额利息',
+  fast_duel: '极速决斗 · 初始520金 · 10大独立地貌 · 第10波起霸主渐进降临 · 3%利息',
+  duel:      '标准决斗 · 初始340金 · 10大独立地貌 · 第10波起霸主渐进降临 · 5%利息',
+  survival:  '无尽生存 · 初始480金 · 18野生 · 第10波起霸主渐进强袭 · 8%高额利息',
 };
+
+const ELEMENT_SVGS = {
+  random:    `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><polygon points="9,1.8 11.4,6.6 16.5,7.3 12.7,11 13.7,16.1 9,13.6 4.3,16.1 5.3,11 1.5,7.3 6.6,6.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="9" cy="9.2" r="2" fill="currentColor"/></svg>`,
+  normal:    `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5L15 7v5.5L9 15.8 3 12.5V7l6-4.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="9" cy="9.2" r="2.2" fill="currentColor"/></svg>`,
+  lightning: `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><polygon points="10.4,1.8 4.2,10 8.6,10 7.4,16.2 13.8,7.8 9.4,7.8" fill="currentColor"/></svg>`,
+  water:     `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2C6.5 6 4.4 8.6 4.4 11.4a4.6 4.6 0 009.2 0C13.6 8.6 11.5 6 9 2z" fill="currentColor"/></svg>`,
+  fire:      `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><path d="M9.6 1.8c.5 2.7-1.2 4.3-2.2 5.6-1.2 1.5-2.6 2.8-2.6 5A4.6 4.6 0 009.4 17a4.6 4.6 0 004.6-4.7c0-3.2-2.2-5.7-4.4-10.5z" fill="currentColor"/></svg>`,
+  grass:     `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><path d="M14.8 3.2C8.8 3.2 4.2 6.8 3.6 13.2c5.4.6 10.6-2.4 11.2-10z" fill="currentColor"/><path d="M3.6 14.8L10.4 8" stroke="#0d1216" stroke-width="1.3" stroke-linecap="round"/></svg>`,
+  psychic:   `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><path d="M1.8 9c1.8-3.2 4.4-4.8 7.2-4.8s5.4 1.6 7.2 4.8c-1.8 3.2-4.4 4.8-7.2 4.8S3.6 12.2 1.8 9z" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="9" r="2.6" fill="currentColor"/></svg>`,
+  fighter:   `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.2L15 4.8v4.6c0 3.4-2.5 5.6-6 6.8-3.5-1.2-6-3.4-6-6.8V4.8L9 2.2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 5.2v7.6M6 8.5h6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+  dragon:    `<svg class="el-svg" viewBox="0 0 18 18" aria-hidden="true"><polygon points="9,1.8 14.8,6.2 12.8,15.5 5.2,15.5 3.2,6.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><polygon points="9,5 11.5,9.5 9,13 6.5,9.5" fill="currentColor"/></svg>`,
+};
+
+const SOUND_ON_SVG = `<svg class="ui-svg-sm" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3.2L11 4v12l-4.3-3.5H3.5z" fill="currentColor"/><path d="M13.8 7.2a4 4 0 010 5.6M15.8 5.2a6.8 6.8 0 010 9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+const SOUND_OFF_SVG = `<svg class="ui-svg-sm" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3.2L11 4v12l-4.3-3.5H3.5z" fill="currentColor"/><path d="M13.5 7.5l4 5M17.5 7.5l-4 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
 
 const lobbyConfig = {
   mode: 'fast_duel',
-  income: 200,
+  income: 120,
   lives: 40,
   pace: 'average',
   megaAltar: true,
@@ -218,27 +233,28 @@ function renderSeatPicker() {
 
 function makeElBadge(elKey, prefix = '') {
   const el = ELEMENTS[elKey] || ELEMENTS.normal;
-  return `<span class="el-badge" style="background:${el.bg};color:${el.color}">${prefix}${el.icon}${el.zh}</span>`;
+  const ico = ELEMENT_SVGS[elKey] || ELEMENT_SVGS.normal;
+  return `<span class="el-badge" style="background:${el.bg};color:${el.color}">${prefix}${ico}<span>${el.zh}</span></span>`;
 }
 
 function makeRowBadge(rowKey, roleTag = '') {
   const r = ROW_INFO[rowKey] || ROW_INFO.mid;
-  return `<span class="row-pill" style="color:${r.color};border-color:${r.color}55;background:${r.color}18">${r.icon} ${r.label}</span>`
+  return `<span class="row-pill" style="color:${r.color};border-color:${r.color}55;background:${r.color}18">${r.label}</span>`
     + (roleTag ? `<span class="role-tag-pill">${roleTag}</span>` : '');
 }
 
 function makePassiveBadge(def) {
   if (!def.passiveName) return '';
   if (def.passiveId === 'plain_troop') {
-    return `<span class="passive-pill locked">⚔ 常规战兵</span>`;
+    return `<span class="passive-pill locked">常规战兵</span>`;
   }
   if (def.isMega) {
-    return `<span class="passive-pill mega">${def.passiveIcon} 超·${def.passiveName}</span>`;
+    return `<span class="passive-pill mega">★ 超·${def.passiveName}</span>`;
   }
   if (def.passiveTier >= 1) {
-    return `<span class="passive-pill">${def.passiveIcon} ${def.passiveName}${def.passiveTier >= 2 ? ' MAX' : ''}</span>`;
+    return `<span class="passive-pill">✦ ${def.passiveName}${def.passiveTier >= 2 ? ' MAX' : ''}</span>`;
   }
-  return `<span class="passive-pill locked">🔒 2阶解锁:${def.passiveName}</span>`;
+  return `<span class="passive-pill locked">2阶解锁:${def.passiveName}</span>`;
 }
 
 function renderCodexModal() {
@@ -246,15 +262,15 @@ function renderCodexModal() {
   tabs.innerHTML = '';
   const megaCount = CODEX_FAMILIES.filter(u => Boolean(u.familyMegaId)).length;
   const filters = [
-    { key: 'all', label: `全部(${CODEX_FAMILIES.length})` },
-    { key: 'mega', label: `★可超进(${megaCount})` },
-    { key: 'legend', label: '神兽/限定' },
-    ...ELEMENT_CYCLE.map(k => ({ key: k, label: `${ELEMENTS[k].icon}${ELEMENTS[k].zh}` })),
+    { key: 'all', html: `全部(${CODEX_FAMILIES.length})` },
+    { key: 'mega', html: `★超进(${megaCount})` },
+    { key: 'legend', html: '神兽/限定' },
+    ...ELEMENT_CYCLE.map(k => ({ key: k, html: `<span style="color:${ELEMENTS[k].color}">${ELEMENT_SVGS[k]}</span>${ELEMENTS[k].zh}` })),
   ];
   for (const f of filters) {
     const b = document.createElement('button');
     b.className = `bel-tab${activeCodexFilter === f.key ? ' active' : ''}`;
-    b.textContent = f.label;
+    b.innerHTML = f.html;
     b.addEventListener('click', () => {
       sfx.click();
       activeCodexFilter = f.key;
@@ -390,8 +406,12 @@ function initLobby() {
 
 function toggleMute() {
   sfx.muted = !sfx.muted;
-  $('btn-lobby-mute').textContent = sfx.muted ? '🔇' : '🔊';
-  $('btn-mute').textContent = sfx.muted ? '🔇 音效：已静音' : '🔊 音效：已开启';
+  const lobbyMute = $('btn-lobby-mute');
+  if (lobbyMute) lobbyMute.innerHTML = sfx.muted ? SOUND_OFF_SVG : SOUND_ON_SVG;
+  const menuIco = $('menu-mute-ico');
+  if (menuIco) menuIco.innerHTML = sfx.muted ? SOUND_OFF_SVG : SOUND_ON_SVG;
+  const menuLbl = $('menu-mute-label');
+  if (menuLbl) menuLbl.textContent = sfx.muted ? '音效：已静音' : '音效：已开启';
 }
 
 // ==================== 2. MATCH LIFECYCLE ====================
@@ -532,7 +552,7 @@ function syncCameraUi() {
     } else if (focus.mode === 'plaza') {
       $('spectate-text').textContent = bossActive
         ? `☠ 第${sim.wave}波魔窟首领【${sim.plazaBoss.title}】· 开波降临全部玩家战场`
-        : `中央遗迹广场 · 7格超进祭坛 & 第${sim.bossUnlockWave}波魔窟`;
+        : `中央遗迹广场 · 超进神坛(亮4座) & 第${sim.bossUnlockWave}波魔窟`;
     } else {
       const vp = sim.players[focus.laneIdx] || sim.human;
       const rightIdx = sim.getRightNeighborIdx(hIdx);
@@ -682,11 +702,11 @@ function renderSelectedUnitBar() {
         actCol.appendChild(btnMax);
       }
     }
-    const familyOnAltar = Boolean(def.familyMegaId) && sim.megaOffers.some(o => o.needId === def.familyMaxId);
+    const familyOnAltar = Boolean(def.familyMegaId) && sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
     if (familyOnAltar) {
       const btnHot = document.createElement('button');
       btnHot.className = 'uact-btn mega-locked';
-      btnHot.textContent = '🔥本波祭坛有它!升满超进';
+      btnHot.textContent = '★本波祭坛点亮!升满超进';
       btnHot.addEventListener('click', () => sim.megaEvolveOwned(u.uid));
       actCol.appendChild(btnHot);
     }
@@ -741,15 +761,15 @@ function renderArmySheet() {
       const defEl = ELEMENTS[t.el] || ELEMENTS.normal;
       const idx = ELEMENT_CYCLE.indexOf(t.el);
       const counterEl = idx >= 0 ? ELEMENTS[ELEMENT_CYCLE[(idx + 6) % 7]] : null;
-      return `${defEl.icon}${defEl.zh}×${t.count}${counterEl ? `(用${counterEl.zh})` : ''}`;
+      return `${defEl.zh}×${t.count}${counterEl ? `(用${counterEl.zh})` : ''}`;
     }).join(' · ');
-    $('army-threat-bar').textContent = `左邻主力：${summary} | 仅特定核心可超进，其余止步Lv.100`;
+    $('army-threat-bar').textContent = `左邻主力：${summary} | 仅8只核心可超进，其余止步Lv.100`;
   } else {
-    $('army-threat-bar').textContent = `出战 ${h.owned.length} 只 · 特定核心升满命中祭坛可超进，其余为Lv.100战术兵种`;
+    $('army-threat-bar').textContent = `出战 ${h.owned.length} 只 · 仅8只限定核心升满命中祭坛可超进`;
   }
 
   if (h.owned.length === 0) {
-    list.innerHTML = `<div style="padding:24px;text-align:center;color:#7c8fa8;font-size:12px;">暂无出战灵兽，点击上方野生园挑选灵兽契约（双击可快速契约）！</div>`;
+    list.innerHTML = `<div style="padding:24px;text-align:center;color:#9d927c;font-size:12px;">暂无出战灵兽，点击上方野生园挑选灵兽契约（双击可快速契约）！</div>`;
     return;
   }
 
@@ -760,8 +780,8 @@ function renderArmySheet() {
   }
   const sorted = [...groups.entries()].sort((a, b) => {
     const da = UNITS[a[0]], db = UNITS[b[0]];
-    const altarReadyA = da.isMaxNormal && sim.getMegaOfferForUnit(da.id) ? 3 : (da.familyMegaId && sim.megaOffers.some(o => o.needId === da.familyMaxId) ? 1 : 0);
-    const altarReadyB = db.isMaxNormal && sim.getMegaOfferForUnit(db.id) ? 3 : (db.familyMegaId && sim.megaOffers.some(o => o.needId === db.familyMaxId) ? 1 : 0);
+    const altarReadyA = da.isMaxNormal && sim.getMegaOfferForUnit(da.id) ? 3 : (da.familyMegaId && sim.megaOffers.some(o => o && o.needId === da.familyMaxId) ? 1 : 0);
+    const altarReadyB = db.isMaxNormal && sim.getMegaOfferForUnit(db.id) ? 3 : (db.familyMegaId && sim.megaOffers.some(o => o && o.needId === db.familyMaxId) ? 1 : 0);
     if (altarReadyA !== altarReadyB) return altarReadyB - altarReadyA;
     const evoA = da.next[0] && h.gold >= (UNITS[da.next[0]]?.cost || 999999) ? 1 : 0;
     const evoB = db.next[0] && h.gold >= (UNITS[db.next[0]]?.cost || 999999) ? 1 : 0;
@@ -776,7 +796,7 @@ function renderArmySheet() {
     const nid = def.next[0];
     const nd = nid ? UNITS[nid] : null;
     const activeOffer = def.isMaxNormal && def.megaId ? sim.getMegaOfferForUnit(def.id) : null;
-    const familyOnAltar = !def.isMega && Boolean(def.familyMegaId) && sim.megaOffers.some(o => o.needId === def.familyMaxId);
+    const familyOnAltar = !def.isMega && Boolean(def.familyMegaId) && sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
     const canOne = Boolean(nd && h.gold >= nd.cost && sim.phase === 'prep');
     const canMega = Boolean(activeOffer && sim.phase === 'prep');
 
@@ -794,18 +814,18 @@ function renderArmySheet() {
         `;
       } else if (def.megaId) {
         btnAreaHtml = `
-          <span class="mega-lock-tag">⏳ 本波祭坛未刷</span>
-          <span class="muted-tag">Lv.100 可超进核心</span>
+          <span class="mega-lock-tag">等石台点亮</span>
+          <span class="muted-tag">Lv.100 超进核心</span>
         `;
       } else {
         btnAreaHtml = `
-          <span class="mega-lock-tag">✓ 已满级 Lv.100</span>
+          <span class="mega-lock-tag">已满级 Lv.100</span>
           <span class="muted-tag">战术主力兵种</span>
         `;
       }
     } else if (nd) {
       const tagHtml = def.familyMegaId
-        ? (familyOnAltar ? '<span class="altar-hot-tag">🔥本波祭坛有它!</span>' : '<span class="mega-lock-tag">✦ 可超进核心</span>')
+        ? (familyOnAltar ? '<span class="altar-hot-tag">★本波祭坛点亮!</span>' : '<span class="mega-lock-tag">✦ 可超进核心</span>')
         : '<span class="muted-tag">战术兵种 · 上限100</span>';
       btnAreaHtml = `
         <div class="army-btn-row">
@@ -824,11 +844,11 @@ function renderArmySheet() {
         <div class="portrait-frame mini"><img src="${getSpriteUrlForUnit(def)}" alt="" /></div>
         <div class="trade-card-left">
           <div class="trade-target">
-            <span>${def.isMega ? '🌟' : (def.legendary ? '★' : '')}${def.name} Lv.${def.lvl}</span>
+            <span>${def.isMega ? '★' : (def.familyMegaId ? '✦' : '')}${def.name} Lv.${def.lvl}</span>
             ${arr.length > 1 ? `<span class="army-count-pill">×${arr.length}</span>` : ''}
             ${makeElBadge(def.atk)}
           </div>
-          <div class="trade-need">${makePassiveBadge(def)} · ${rInfo.icon}${rInfo.short} | HP ${def.hp.toLocaleString()} · DPS ${def.dps}</div>
+          <div class="trade-need">${makePassiveBadge(def)} · ${rInfo.short} | HP ${def.hp.toLocaleString()} · DPS ${def.dps}</div>
         </div>
       </div>
       <div class="army-card-btns">${btnAreaHtml}</div>
@@ -845,7 +865,7 @@ function renderArmySheet() {
   }
 }
 
-// PC-Authentic 7-Pedestal Rotating MEGA Altar Drawer!
+// Rotating 4-of-7 Awakened Stone Pedestals MEGA Altar Drawer!
 function renderAltarSheet() {
   const list = $('altar-slots-list');
   list.innerHTML = '';
@@ -853,7 +873,12 @@ function renderAltarSheet() {
   amBtn.classList.toggle('on', sim.autoMega);
   amBtn.textContent = sim.autoMega ? '自动超进 开' : '自动超进 关';
 
+  let dormantCount = 0;
   sim.megaOffers.forEach((offer, idx) => {
+    if (!offer) {
+      dormantCount++;
+      return;
+    }
     const megaDef = UNITS[offer.megaId];
     const needDef = UNITS[offer.needId];
     if (!megaDef || !needDef) return;
@@ -867,20 +892,27 @@ function renderAltarSheet() {
         <div class="portrait-frame mini"><img src="${getSpriteUrlForUnit(megaDef)}" alt="" /></div>
         <div class="trade-card-left">
           <div class="trade-target">
-            <span>#${idx + 1} ${megaDef.name}</span>
+            <span>石台#${idx + 1} · ${megaDef.name}</span>
             ${makeElBadge(megaDef.atk)}
           </div>
-          <div class="trade-need">需满级：<b>${offer.needName} (Lv.100)</b> ${ownsLower ? '<span class="altar-hot-tag">你有同族·快升满!</span>' : ''} · ${megaDef.passiveIcon}超·${megaDef.passiveName}</div>
+          <div class="trade-need">需满级：<b>${offer.needName} (Lv.100)</b> ${ownsLower ? '<span class="altar-hot-tag">你有同族·快升满!</span>' : ''} · 超·${megaDef.passiveName}</div>
         </div>
       </div>
       <button class="${ready ? 'mini-mega-btn' : 'trade-btn'}" ${ready ? '' : 'disabled'}>
-        ${match ? (sim.phase === 'prep' ? '🌟 立即超进' : '备战期可超进') : (ownsLower ? '需先升满' : '未满级')}
+        ${match ? (sim.phase === 'prep' ? '★ 立即超进' : '备战期可超进') : (ownsLower ? '需先升满' : '未满级')}
       </button>
     `;
     const btn = card.querySelector('button');
     if (ready) btn.addEventListener('click', () => sim.executeMegaAltarSlot(idx));
     list.appendChild(card);
   });
+
+  if (dormantCount > 0) {
+    const restNote = document.createElement('div');
+    restNote.className = 'altar-dormant-note';
+    restNote.textContent = `其余 ${dormantCount} 座石台本波处于休眠中 · 下一波将从 8 只限定核心中重新点亮 4 座`;
+    list.appendChild(restNote);
+  }
 }
 
 function renderFinderSheet() {
@@ -889,10 +921,10 @@ function renderFinderSheet() {
     const grid = $(`finder-slot-${slot}`);
     grid.innerHTML = '';
     for (const opt of options) {
-      const label = opt === 'random' ? '🎲 随机' : `${ELEMENTS[opt].icon} ${ELEMENTS[opt].zh}`;
+      const el = opt === 'random' ? { zh: '随机', color: '#f3d285' } : ELEMENTS[opt];
       const btn = document.createElement('button');
       btn.className = `finder-el-btn${sim.human.finders[slot] === opt ? ' active' : ''}`;
-      btn.textContent = label;
+      btn.innerHTML = `<span class="finder-ico" style="color:${el.color}">${ELEMENT_SVGS[opt] || ELEMENT_SVGS.random}</span><span>${el.zh}</span>`;
       btn.addEventListener('click', () => {
         sim.setFinderType(slot, opt);
         renderFinderSheet();
@@ -940,20 +972,20 @@ function showWildPopup(w) {
   viewState.selectedOwnedId = null;
   const def = UNITS[w.typeId];
   const megaDef = def.familyMegaId ? UNITS[def.familyMegaId] : null;
-  const onAltarNow = sim.megaOffers.some(o => o.needId === def.familyMaxId);
+  const onAltarNow = sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
   $('wp-portrait').src = getSpriteUrlForUnit(def);
   $('wp-name').textContent = `${def.legendary ? '★ ' : (megaDef ? '✦ ' : '')}${def.name}`;
   $('wp-types').innerHTML = `${makeElBadge(def.atk)}${def.def !== def.atk ? makeElBadge(def.def, '防') : ''}`;
   $('wp-role-row').innerHTML = `${makeRowBadge(def.row, def.roleTag)}${makePassiveBadge(def)}`;
   $('wp-stats').textContent = `HP ${def.hp} · DPS ${def.dps} · 射程${def.range} · 护甲${def.armor}`;
   const passiveLine = def.passiveId === 'plain_troop'
-    ? `<b>⚔ 常规战兵</b>：${def.passiveDesc}`
-    : `<b>${def.passiveIcon} 特性【${def.passiveName}】</b>${def.passiveDesc}`;
+    ? `<b>常规战兵：</b>${def.passiveDesc}`
+    : `<b>特性【${def.passiveName}】</b>${def.passiveDesc}`;
   $('wp-skill-box').innerHTML =
     passiveLine
     + (megaDef
-      ? `<br><span style="color:#ffe28a">★ 限定可超进核心 · 升满Lv.100命中祭坛 → <b>${megaDef.name}</b>${onAltarNow ? ' (🔥本波已刷新!)' : ''}</span>`
-      : `<br><span style="color:#94a3b8">⚔ 战术兵种 · 最高Lv.100（无超进形态，负责扛线/辅助/克制）</span>`);
+      ? `<br><span style="color:#ffe28a">★ 限定8大超进核心 · 升满Lv.100命中祭坛 → <b>${megaDef.name}</b>${onAltarNow ? ' (本波石台已点亮!)' : ''}</span>`
+      : `<br><span style="color:#a79d8a">战术兵种 · 最高Lv.100（无超进形态，负责扛线/辅助/克制）</span>`);
 
   const catchBtn = $('btn-catch-wild');
   const legendBlocked = def.legendary && sim.human.hasLegendary;

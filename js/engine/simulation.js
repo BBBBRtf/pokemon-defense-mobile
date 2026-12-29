@@ -5,6 +5,7 @@
 import {
   ELEMENTS,
   ELEMENT_CYCLE,
+  MEGA_ALTAR_POOL,
   MEGA_ALTAR_SLOTS,
   PLAZA_BOSS_ROSTER,
   RELIC_EXCLUSIVES,
@@ -65,7 +66,7 @@ export class GameSimulation {
     this.humanIdx = resolvedSeat;
     this.config = {
       mode: config.mode || 'fast_duel',       // 'survival' | 'fast_duel' | 'duel'
-      income: Number(config.income || 200),   // 120 | 160 | 200 | 250
+      income: Number(config.income || 120),   // 90 | 120 | 160 | 200
       lives: Number(config.lives || 40),      // 20 | 30 | 40
       pace: config.pace || 'average',         // 'slow' | 'average' | 'fast' | 'super_fast'
       megaAltar: config.megaAltar !== false && config.trade !== false,
@@ -89,18 +90,18 @@ export class GameSimulation {
     this.bossUnlockWave = 10;
 
     if (this.config.mode === 'fast_duel') {
-      this.startGold = 750;
-      this.startWilds = 25;
+      this.startGold = 520;
+      this.startWilds = 18;
       this.incomeCapWave = 25;
       this.interestPct = 3;
     } else if (this.config.mode === 'duel') {
-      this.startGold = 450;
-      this.startWilds = 15;
+      this.startGold = 340;
+      this.startWilds = 14;
       this.incomeCapWave = 50;
       this.interestPct = 5;
     } else {
-      this.startGold = 650;
-      this.startWilds = 25;
+      this.startGold = 480;
+      this.startWilds = 18;
       this.incomeCapWave = 50;
       this.interestPct = 8;
     }
@@ -217,45 +218,47 @@ export class GameSimulation {
     return pickWeighted(pool);
   }
 
-  // Place wild creatures cleanly on tidy, non-overlapping anchored spots (NO random running around!)
+  // Place wild creatures cleanly on tidy, non-overlapping anchored spots inside the stone floor (NO wall clipping!)
   _spawnWildsForPlayer(p, count, seedShowcase = false) {
-    const maxWilds = 36;
+    const maxWilds = 22;
     const guaranteed = seedShowcase
-      ? ['ash_imp_1', 'cinder_fox_1', 'mag_coil_1', 'frost_phoenix_1', 'frost_golem_1', 'ember_hound_1', 'bloom_spirit_1', 'volt_orb_1']
+      ? ['ash_imp_1', 'cinder_fox_1', 'mag_coil_1', 'spark_lynx_1', 'frost_golem_1', 'war_bear_1', 'bloom_spirit_1', 'volt_orb_1']
       : [];
 
-    // Precompute clean staggered anchor points inside the Upper Wild Pen (avoiding the 2 stone pedestals!)
-    const cols = 8;
+    // Precompute clean 6x4 grid strictly inside the playable Upper Wild Pen floor!
+    const cols = 6;
     const rows = 4;
-    const spanX = (ZONES.wallRight - 36) - (ZONES.wallLeft + 36);
-    const spanY = (ZONES.wildBottom - 16) - (ZONES.wildTop + 26);
+    const padX = 24;
+    const padTop = 18;
+    const padBot = 14;
+    const minX = ZONES.wallLeft + padX;
+    const maxX = ZONES.wallRight - padX;
+    const minY = ZONES.wildTop + padTop;
+    const maxY = ZONES.wildBottom - padBot;
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
 
     const findCleanSpot = () => {
-      // 1. Try neat staggered grid slots first (so 25 wilds never overlap or look cluttered!)
       const candidates = [];
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          const sx = ZONES.wallLeft + 38 + ((c + (r % 2) * 0.35) / (cols - 0.5)) * spanX;
-          const sy = ZONES.wildTop + 26 + (r / Math.max(1, rows - 1)) * spanY;
-          if (sx > ZONES.wallRight - 32) continue;
-          const nearTotem = ZONES.totems.some(t => Math.hypot(sx - t.x, sy - t.y) < 58);
-          if (nearTotem) continue;
-          const occupied = p.wilds.some(w => Math.hypot(sx - w.x, sy - w.y) < 48);
-          if (!occupied) candidates.push({ x: sx + rand(-8, 8), y: sy + rand(-6, 6) });
+          const sx = minX + ((c + (r % 2) * 0.25) / (cols - 0.5)) * spanX;
+          const sy = minY + (r / Math.max(1, rows - 1)) * spanY;
+          if (sx > maxX) continue;
+          const occupied = p.wilds.some(w => Math.hypot(sx - w.x, sy - w.y) < 46);
+          if (!occupied) candidates.push({ x: sx + rand(-5, 5), y: sy + rand(-4, 4) });
         }
       }
       if (candidates.length > 0) {
         return candidates[randInt(0, candidates.length - 1)];
       }
-      // 2. Fallback random well-spaced spot
-      let wx = rand(ZONES.wallLeft + 36, ZONES.wallRight - 36);
-      let wy = rand(ZONES.wildTop + 26, ZONES.wildBottom - 16);
+      let wx = rand(minX, maxX);
+      let wy = rand(minY, maxY);
       for (let attempt = 0; attempt < 18; attempt++) {
-        const nearTotem = ZONES.totems.some(t => Math.hypot(wx - t.x, wy - t.y) < 58);
-        const nearOther = p.wilds.some(w => Math.hypot(wx - w.x, wy - w.y) < 44);
-        if (!nearTotem && !nearOther) break;
-        wx = rand(ZONES.wallLeft + 36, ZONES.wallRight - 36);
-        wy = rand(ZONES.wildTop + 26, ZONES.wildBottom - 16);
+        const nearOther = p.wilds.some(w => Math.hypot(wx - w.x, wy - w.y) < 42);
+        if (!nearOther) break;
+        wx = rand(minX, maxX);
+        wy = rand(minY, maxY);
       }
       return { x: wx, y: wy };
     };
@@ -278,7 +281,7 @@ export class GameSimulation {
         tapBounce: 0,
         hopBurst: 0,
         walkPhase: 0,
-        isMoving: false, // Stationary in wild pen — still animates smoothly in place!
+        isMoving: false,
         facing: pos.x < (ZONES.wallLeft + ZONES.wallRight) * 0.5 ? 1 : -1,
         hp: def.hp,
         maxHp: def.hp,
@@ -288,32 +291,46 @@ export class GameSimulation {
     }
   }
 
-  // ==================== 7-PEDESTAL ROTATING MEGA ALTAR (PC AUTHENTIC!) ====================
+  // ==================== 7-PEDESTAL ROTATING MEGA ALTAR (4 AWAKENED / 3 DORMANT PER WAVE!) ====================
 
   _rotateMegaAltar() {
-    // Check if human owns any Lv.100 MAX elite so it can immediately enter its element's pedestal pool
     const humanMaxIds = new Set(
       (this.human?.owned || [])
         .map(u => u.typeId)
         .filter(id => UNITS[id]?.isMaxNormal)
     );
 
-    this.megaOffers = MEGA_ALTAR_SLOTS.map((slotChoices, slotIdx) => {
-      const eligible = slotChoices.filter(c =>
-        !c.isElite || this.wave >= 3 || humanMaxIds.has(c.needId)
-      );
-      const pool = eligible.length > 0 ? eligible : slotChoices;
-      const pick = pool[randInt(0, pool.length - 1)];
-      return { slotIdx, ...pick };
-    });
+    const eligible = MEGA_ALTAR_POOL.filter(c =>
+      !c.isElite || this.wave >= 7 || humanMaxIds.has(c.needId)
+    );
+    const shuffledPool = [...eligible];
+    for (let i = shuffledPool.length - 1; i > 0; i--) {
+      const j = randInt(0, i);
+      [shuffledPool[i], shuffledPool[j]] = [shuffledPool[j], shuffledPool[i]];
+    }
+
+    // Light up 4 random distinct stone pedestals out of the 7 plinths each wave (other 3 rest dormant!)
+    const activeCount = Math.min(4, shuffledPool.length);
+    const pedestalIndices = [0, 1, 2, 3, 4, 5, 6];
+    for (let i = pedestalIndices.length - 1; i > 0; i--) {
+      const j = randInt(0, i);
+      [pedestalIndices[i], pedestalIndices[j]] = [pedestalIndices[j], pedestalIndices[i]];
+    }
+
+    const slots = Array(7).fill(null);
+    for (let k = 0; k < activeCount; k++) {
+      const slotIdx = pedestalIndices[k];
+      slots[slotIdx] = { slotIdx, ...shuffledPool[k] };
+    }
+    this.megaOffers = slots;
   }
 
-  // Check if a specific Lv.100 MAX unit matches one of THIS wave's 7 rotating MEGA pedestals (and player doesn't already own that MEGA!)
+  // Check if a specific Lv.100 MAX unit matches one of THIS wave's awakened MEGA pedestals (and player doesn't already own that MEGA!)
   getMegaOfferForUnit(unitOrTypeId, player = this.human) {
     if (!this.config.megaAltar) return null;
     const typeId = typeof unitOrTypeId === 'string' ? unitOrTypeId : unitOrTypeId?.typeId;
     if (!typeId) return null;
-    const offer = this.megaOffers.find(o => o.needId === typeId) || null;
+    const offer = this.megaOffers.find(o => o && o.needId === typeId) || null;
     if (!offer) return null;
     if (player && player.owned.some(u => u.typeId === offer.megaId)) return null;
     return offer;
@@ -322,24 +339,23 @@ export class GameSimulation {
   findMaxedMatchForAltar(p, needId) {
     const needDef = UNITS[needId];
     if (!needDef || !needDef.megaId) return null;
-    // Authentic Unique MEGA rule: each player can own at most 1 copy of each MEGA species (prevents MEGA clone spam!)
+    // Authentic Unique MEGA rule: each player can own at most 1 copy of each MEGA species
     if (p.owned.some(u => u.typeId === needDef.megaId)) return null;
     return p.owned.find(u => u.typeId === needId) || null;
   }
 
   // ==================== WAVE 10+ CENTRAL PLAZA HEXAGRAM BOSS INVASION ====================
-  // Starting Wave 10, every wave manifests a strictly stronger Boss on the Central Plaza Hexagram,
-  // and when the wave starts it invades EVERY alive player's own battle arena so late-game matches reach a clear winner!
+  // Starting Wave 10, every wave manifests a gradually stronger Boss on the Central Plaza Hexagram,
+  // starting approachable so players enjoy farming bounties & escalating into an epic late-game showdown!
 
   _preparePlazaBoss(tier) {
     const idx = Math.min(PLAZA_BOSS_ROSTER.length - 1, Math.max(0, tier - 1));
     const tpl = PLAZA_BOSS_ROSTER[idx];
     const overTiers = Math.max(0, tier - PLAZA_BOSS_ROSTER.length);
-    // Smooth, relentless wave-over-wave escalation calibrated for curated unique MEGA + Lv.100 tactical squads!
-    const maxHp = Math.round(tpl.hp * Math.pow(1.38, overTiers));
-    const dmg = Math.round(tpl.dmg * Math.pow(1.24, overTiers));
+    const maxHp = Math.round(tpl.hp * Math.pow(1.28, overTiers));
+    const dmg = Math.round(tpl.dmg * Math.pow(1.20, overTiers));
     const armor = tpl.armor + overTiers * 3;
-    const goldReward = Math.round(tpl.goldReward * Math.pow(1.15, overTiers));
+    const goldReward = Math.round(tpl.goldReward * Math.pow(1.14, overTiers));
     const leakLives = Math.min(6, tpl.leakLives + Math.floor(overTiers / 2));
 
     this.plazaBossTier = tier;
@@ -754,7 +770,11 @@ export class GameSimulation {
   executeMegaAltarSlot(slotIdx) {
     if (!this.config.megaAltar) return { ok: false, reason: '本局未开启超进祭坛' };
     const offer = this.megaOffers[slotIdx];
-    if (!offer) return { ok: false, reason: '无效祭坛位' };
+    if (!offer) {
+      sfx.click();
+      this._broadcast('✦ 此座石台本波处于休眠状态，请查看其余 4 座亮起金光的祭坛！');
+      return { ok: false, reason: '本波该石台休眠中' };
+    }
     if (this.phase === 'battle') {
       sfx.catchFail();
       this._broadcast('请等待本波交战结束后在备战期进行超级进化！');
@@ -791,11 +811,11 @@ export class GameSimulation {
           const offer = this.getMegaOfferForUnit(finalDef.id);
           this._broadcast(
             offer
-              ? `🌟 【${finalDef.name}】直冲满级且命中本波超进祭坛！快点击立即超级进化为【${offer.megaName}】！`
-              : `★ 【${finalDef.name}】已直冲 Lv.100 满级！等中央广场 7 格祭坛刷新到它即可免费🌟超级进化！`
+              ? `🌟 【${finalDef.name}】直冲满级且命中本波亮起的超进祭坛！快点击立即超级进化为【${offer.megaName}】！`
+              : `★ 【${finalDef.name}】已直冲 Lv.100 满级！等中央广场祭坛点亮它即可免费🌟超级进化！`
           );
         } else {
-          this._broadcast(`★ 【${finalDef.name}】已直冲 Lv.100 满级（被动强化 MAX · 战术主力）！`);
+          this._broadcast(`★ 【${finalDef.name}】已直冲 Lv.100 满级（战术兵种 MAX）！`);
         }
       }
       if (this.cb.onHudDirty) this.cb.onHudDirty();
@@ -841,8 +861,8 @@ export class GameSimulation {
           const nid = d?.next?.[0];
           const nd = nid ? UNITS[nid] : null;
           if (!nd || nd.isMega || p.gold - nd.cost < floor) return null;
-          // Prioritize units whose family is on THIS wave's 7-pedestal MEGA Altar!
-          const onAltar = this.megaOffers.some(o => o.needId === d.familyMaxId) ? 2500 : 0;
+          // Prioritize units whose family is on THIS wave's awakened MEGA pedestals!
+          const onAltar = this.megaOffers.some(o => o && o.needId === d.familyMaxId) ? 2500 : 0;
           const carryScore = onAltar + (d.legendary ? 10000 : 0) + (d.passiveId === 'global_burn' ? 800 : 0) + d.lvl * 50 + d.dps;
           return { u, nid, cost: nd.cost, carryScore };
         })
@@ -1086,10 +1106,12 @@ export class GameSimulation {
     this.timer = 110;
     sfx.waveHorn();
 
-    // Auto-MEGA Evolution (-ta style) ONLY if enabled AND unit is Lv.100 MAX matching this wave's 7 pedestals!
+    // Auto-MEGA Evolution (-ta style) ONLY if enabled AND unit is Lv.100 MAX matching this wave's awakened pedestals!
     if (this.config.megaAltar && this.autoMega) {
       for (let s = 0; s < this.megaOffers.length; s++) {
-        const m = this.findMaxedMatchForAltar(this.human, this.megaOffers[s].needId);
+        const offer = this.megaOffers[s];
+        if (!offer) continue;
+        const m = this.findMaxedMatchForAltar(this.human, offer.needId);
         if (m) this.megaEvolveOwned(m.uid);
       }
     }
@@ -2427,13 +2449,13 @@ export class GameSimulation {
       }
 
       const underCap = this.wave <= this.incomeCapWave;
-      const incomeMult = Math.min(this.wave, 10);
+      const incomeMult = Math.min(this.wave, 12);
       if (underCap) p.gold += this.config.income * incomeMult;
       const interest = Math.floor((p.gold * this.interestPct) / 100);
       p.gold += interest;
       if (p.isHuman) this.totalInterestEarned += interest;
 
-      this._spawnWildsForPlayer(p, 4, false);
+      this._spawnWildsForPlayer(p, 3, false);
     }
 
     const alivePlayers = this.players.filter(p => !p.dead);
@@ -2452,12 +2474,12 @@ export class GameSimulation {
     this.phase = 'prep';
     this.timer = this.wavePrepSec;
 
-    // Rotate 7-Pedestal MEGA Altar every wave!
+    // Rotate MEGA Altar (4 of 7 stone pedestals awaken each wave!)
     if (this.config.megaAltar) this._rotateMegaAltar();
     // Spawn a fresh hidden Mystic Egg somewhere across the 10 lanes or Central Plaza!
     if (this.config.hunt) this._spawnMysticEgg();
 
-    // Starting Wave 10, every single wave manifests a strictly stronger Boss on the Central Plaza Hexagram (previewed during prep, then invades ALL alive players' arenas when battle starts)!
+    // Starting Wave 10, every single wave manifests a gradually stronger Boss on the Central Plaza Hexagram!
     let bossPreparedNow = false;
     if (this.wave >= this.bossUnlockWave) {
       this._preparePlazaBoss(this.wave - this.bossUnlockWave + 1);
@@ -2471,11 +2493,11 @@ export class GameSimulation {
     if (!bossPreparedNow) {
       const settledWave = this.wave - 1;
       const incomeMsg = settledWave <= this.incomeCapWave
-        ? `+${this.config.income * Math.min(settledWave, 10)}G`
+        ? `+${this.config.income * Math.min(settledWave, 12)}G`
         : `停薪期`;
-      const eggMsg = this.config.hunt ? ' · 🥚神秘灵蛋已藏匿全图' : '';
-      const bossHint = this.wave === this.bossUnlockWave - 1 ? ' · ⚠下波起魔窟霸主降临!' : '';
-      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 祭坛7格已刷新${eggMsg}${bossHint}${mvpText}`);
+      const eggMsg = this.config.hunt ? ' · 神秘灵蛋已藏匿全图' : '';
+      const bossHint = this.wave === this.bossUnlockWave - 1 ? ' · 下波起魔窟霸主降临!' : '';
+      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 祭坛已点亮4座石台${eggMsg}${bossHint}${mvpText}`);
     }
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('prep');
@@ -2483,29 +2505,24 @@ export class GameSimulation {
   }
 
   _runAIPrep(p, isOpening) {
-    // 3 distinct AI playstyles so rivals feel alive & stay competitive through Wave 10+ bosses:
-    // 0: Carry Rusher (lean squad, fast Stage-2 -> Lv.100 carries)
-    // 1: Balanced Tactician (steady frontline + mid AOE + backline)
-    // 2: Economy Scaler (saves interest early, explodes in mid/late game)
+    // 3 measured AI playstyles paced slowly so early waves feel approachable & late waves build up into thrilling 20+ wave showdowns!
     const style = p.idx % 3;
-    const baseOpen = style === 0 ? randInt(7, 9) : (style === 1 ? randInt(9, 12) : randInt(6, 8));
-    const targetCount = Math.min(24, isOpening ? baseOpen : Math.min(22, 8 + Math.floor(this.wave * 1.05)));
+    const baseOpen = style === 0 ? randInt(4, 5) : (style === 1 ? randInt(5, 6) : randInt(3, 5));
+    const targetCount = Math.min(18, isOpening ? baseOpen : Math.min(18, 5 + Math.floor(this.wave * 0.72)));
 
-    const catchReserve = isOpening ? Math.floor(p.gold * 0.48) : (this.wave <= 4 ? 120 : 0);
+    const catchReserve = isOpening ? Math.floor(p.gold * 0.52) : (this.wave <= 5 ? 140 : 40);
     let safety = 0;
-    while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 20) {
+    while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 16) {
       safety++;
-      // Prefer strong AOE / semi-legendary / legendary (from wave 3+) rather than blind first-index grab
       let bestIdx = -1;
       let bestScore = -1;
       for (let wi = 0; wi < p.wilds.length; wi++) {
         const d = UNITS[p.wilds[wi].typeId];
         if (!d) continue;
-        if (d.legendary && (p.hasLegendary || isOpening || this.wave < 3)) continue;
+        if (d.legendary && (p.hasLegendary || isOpening || this.wave < 5)) continue;
         if (p.gold - d.catchCost < catchReserve) continue;
-        let sc = 10 + (d.traits?.includes('aoe') ? 8 : 0) + (d.semiLegendary ? 14 : 0) + (d.legendary ? 24 : 0);
-        if (d.passiveId === 'global_burn' || d.passiveId === 'chain_storm' || d.passiveId === 'frost_shatter') sc += 6;
-        sc += Math.random() * 6;
+        let sc = 10 + (d.familyMegaId ? 14 : 0) + (d.traits?.includes('aoe') ? 6 : 0) + (d.semiLegendary ? 12 : 0) + (d.legendary ? 22 : 0);
+        sc += Math.random() * 7;
         if (sc > bestScore) { bestScore = sc; bestIdx = wi; }
       }
       if (bestIdx < 0) break;
@@ -2519,12 +2536,12 @@ export class GameSimulation {
       }
     }
 
-    const altarNeedIds = new Set(this.megaOffers.map(o => o.needId));
-    const maxEvoOps = isOpening ? (style === 0 ? 3 : 2) : Math.min(22, 3 + Math.floor(this.wave * 1.6));
-    const maxAllowedStage = this.wave <= 2 ? 2 : 3;
+    const altarNeedIds = new Set(this.megaOffers.filter(Boolean).map(o => o.needId));
+    const maxEvoOps = isOpening ? 1 : Math.min(16, 2 + Math.floor(this.wave * 0.85));
+    const maxAllowedStage = this.wave <= 4 ? 2 : 3;
     const reservePct = isOpening
-      ? (style === 2 ? 0.55 : 0.35)
-      : (this.wave < 6 ? (style === 2 ? 0.28 : 0.14) : (this.wave < 9 ? 0.10 : 0.04));
+      ? 0.52
+      : (this.wave < 7 ? (style === 2 ? 0.34 : 0.22) : (this.wave < 12 ? 0.14 : 0.05));
     const reserve = Math.floor(p.gold * reservePct);
 
     let evoGuard = 0;
@@ -2537,12 +2554,11 @@ export class GameSimulation {
           const nd = nid ? UNITS[nid] : null;
           if (!nd || nd.isMega || nd.stage > maxAllowedStage) return null;
           if (p.gold - nd.cost < reserve) return null;
-          // Prioritize finishing Lv.100 carries (especially those matching THIS wave's MEGA Altar!)
-          let prio = nd.stage === 2 ? 40 : (this.wave >= 4 ? 55 : 22);
-          if (nd.isMaxNormal && altarNeedIds.has(nd.id)) prio += 60;
-          if (d.legendary || d.semiLegendary) prio += 30;
-          if (d.passiveId === 'global_burn' || d.passiveId === 'chain_storm') prio += 14;
-          if (style === 0 && nd.stage === 3) prio += 18;
+          let prio = nd.stage === 2 ? 42 : (this.wave >= 6 ? 52 : 18);
+          if (nd.isMaxNormal && altarNeedIds.has(nd.id)) prio += 65;
+          if (d.familyMegaId) prio += 28;
+          if (d.legendary || d.semiLegendary) prio += 22;
+          if (style === 0 && nd.stage === 3) prio += 14;
           return { u, nid, nd, prio: prio + Math.random() * 8 };
         })
         .filter(Boolean)
@@ -2556,11 +2572,12 @@ export class GameSimulation {
       pick.u.hp = pick.u.maxHp;
     }
 
-    // AI STRICTLY follows the exact same PC 7-Pedestal MEGA Altar rule (Lv.100 MAX + matched pedestal, max 1 MEGA/wave from Wave 5+)
-    if (this.config.megaAltar && this.wave >= 5 && this.megaOffers.length > 0) {
+    // AI STRICTLY follows the exact same awakened-pedestal MEGA Altar rule (starts Wave 7+, max 1/wave, capped at 3 MEGAs per AI!)
+    const aiMegaCount = p.owned.filter(u => UNITS[u.typeId]?.isMega).length;
+    if (this.config.megaAltar && this.wave >= 7 && aiMegaCount < 3 && this.megaOffers.length > 0) {
       let claimedThisWave = 0;
       for (const offer of this.megaOffers) {
-        if (claimedThisWave >= 1) break;
+        if (!offer || claimedThisWave >= 1) break;
         const match = this.findMaxedMatchForAltar(p, offer.needId);
         if (match && UNITS[offer.megaId]) {
           const md = UNITS[offer.megaId];

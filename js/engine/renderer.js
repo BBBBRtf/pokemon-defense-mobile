@@ -668,165 +668,127 @@ export class GameRenderer {
 
   _drawFinderRuneOverlay(ctx, x, y, elKey, idx) {
     const el = elKey === 'random'
-      ? { zh: '随机', color: '#c8d6e5', icon: '✦' }
-      : (ELEMENTS[elKey] || { zh: '随机', color: '#c8d6e5', icon: '✦' });
+      ? { zh: '随机', color: '#e6c373', icon: '✦' }
+      : (ELEMENTS[elKey] || { zh: '随机', color: '#e6c373', icon: '✦' });
 
     ctx.save();
-    const pulse = 0.65 + Math.sin(this.time * 3.5 + idx) * 0.25;
-    ctx.globalAlpha = 0.35 * pulse;
+    const pulse = 0.62 + Math.sin(this.time * 3.2 + idx) * 0.24;
+    ctx.globalAlpha = 0.34 * pulse;
     ctx.fillStyle = el.color;
     ctx.beginPath();
-    ctx.arc(x, y, 16, 0, Math.PI * 2);
+    ctx.arc(x, y, 15, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = el.color;
-    ctx.beginPath();
-    ctx.arc(x, y, 5, 0, Math.PI * 2);
-    ctx.fill();
-
-    const txt = `搜寻${idx}: ${el.zh}`;
-    ctx.font = '700 9.5px "Microsoft YaHei", sans-serif';
-    const tw = ctx.measureText(txt).width + 10;
-    ctx.fillStyle = 'rgba(10, 15, 22, 0.86)';
-    ctx.fillRect(x - tw * 0.5, y - 28, tw, 14);
+    ctx.globalAlpha = 0.95;
     ctx.strokeStyle = el.color;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x - tw * 0.5, y - 28, tw, 14);
-    ctx.fillStyle = '#eef4fc';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(x, y, 9.5, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = el.color;
+    ctx.beginPath();
+    ctx.arc(x, y, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    const txt = `搜寻${idx}·${el.zh}`;
+    ctx.font = '800 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const tw = ctx.measureText(txt).width + 10;
+    ctx.fillStyle = 'rgba(13, 12, 16, 0.9)';
+    ctx.fillRect(x - tw * 0.5, y - 24, tw, 13);
+    ctx.strokeStyle = elKey === 'random' ? 'rgba(214, 174, 92, 0.65)' : el.color;
+    ctx.lineWidth = 0.9;
+    ctx.strokeRect(x - tw * 0.5, y - 24, tw, 13);
+    ctx.fillStyle = '#f5ecd7';
     ctx.textAlign = 'center';
-    ctx.fillText(txt, x, y - 17.5);
+    ctx.fillText(txt, x, y - 14.5);
     ctx.restore();
   }
 
-  // Ultra-smooth 60 FPS Mobile-Optimized Procedural 2D Skeletal/Mesh Deformation Engine!
+  // Cohesive 60 FPS Whole-Body Ground-Pivot Animation Engine (ZERO slice seams / ZERO head-leg detachment!)
   _drawAnimatedCreatureMesh(ctx, img, size, animStyle, t, seed, isMoving, walkPhase, isFrozen, attackSwing) {
     const half = size * 0.5;
-    const iw = img.naturalWidth || 220;
-    const ih = img.naturalHeight || 220;
 
     if (isFrozen) {
       ctx.drawImage(img, -half, -half, size, size);
       return;
     }
 
-    // 1. WINGED: Real 3-piece articulated wing-flapping rig!
+    // Pivot anchored cleanly near the creature's feet/base so swaying, leaning, and breathing stay 100% cohesive!
+    const pivotY = half * 0.42;
+    let sx = 1;
+    let sy = 1;
+    let rot = 0;
+    let skewX = 0;
+    let offY = 0;
+
     if (animStyle === 'winged') {
-      const flapSpeed = isMoving ? 10.5 : (attackSwing > 0 ? 13.5 : 5.8);
-      const flapAmp = isMoving ? 0.34 : (attackSwing > 0 ? 0.40 : 0.25);
-      const flapPhase = t * flapSpeed + seed;
-      const flapAng = Math.sin(flapPhase) * flapAmp;
-      const wingScaleY = 1 - Math.abs(flapAng) * 0.24;
-      const bodyLift = Math.sin(flapPhase - 0.65) * (size * 0.04);
-
-      ctx.save();
-      ctx.translate(-size * 0.14, -size * 0.02 + bodyLift * 0.4);
-      ctx.rotate(flapAng);
-      ctx.scale(1, wingScaleY);
-      ctx.drawImage(img, 0, 0, iw * 0.375, ih, -size * 0.36, -size * 0.48, size * 0.375, size);
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(size * 0.14, -size * 0.02 + bodyLift * 0.4);
-      ctx.rotate(-flapAng);
-      ctx.scale(1, wingScaleY);
-      ctx.drawImage(img, iw * 0.625, 0, iw * 0.375, ih, -size * 0.015, -size * 0.48, size * 0.375, size);
-      ctx.restore();
-
-      ctx.drawImage(img, iw * 0.34, 0, iw * 0.32, ih, -size * 0.16, -half + bodyLift, size * 0.32, size);
-      return;
-    }
-
-    // 2. FLAME_FLOAT: Smooth 4-slice living flame/spirit ribbon wave!
-    if (animStyle === 'flame_float') {
-      const strips = 4;
-      const sh = ih / strips;
-      const dh = size / strips;
-      const speed = isMoving ? 9.2 : 6.8;
-      for (let i = 0; i < strips; i++) {
-        const uFrac = i / (strips - 1);
-        const edgeWeight = 0.48 + Math.abs(uFrac - 0.42) * 1.4;
-        const waveX = Math.sin(t * speed + seed - uFrac * 2.9) * (size * 0.056) * edgeWeight;
-        const wScale = 1 + Math.sin(t * (speed + 1.2) + seed + i * 0.9) * 0.05;
-        const dw = size * wScale;
-        ctx.drawImage(img, 0, i * sh, iw, sh + 0.6, -dw * 0.5 + waveX, -half + i * dh, dw, dh + 1.2);
+      const freq = isMoving ? 9.5 : (attackSwing > 0 ? 12.0 : 5.4);
+      const beat = Math.sin(t * freq + seed);
+      sx = 1 + beat * 0.065;
+      sy = 1 - beat * 0.055;
+      rot = Math.sin(t * 2.6 + seed) * (isMoving ? 0.09 : 0.05);
+      offY = Math.sin(t * freq + seed - 0.6) * (size * 0.032);
+    } else if (animStyle === 'flame_float') {
+      const pulse = Math.sin(t * 4.6 + seed);
+      sx = 1 - pulse * 0.045;
+      sy = 1 + pulse * 0.055;
+      skewX = Math.sin(t * 3.1 + seed) * 0.065;
+      offY = Math.sin(t * 3.4 + seed) * (size * 0.025);
+    } else if (animStyle === 'serpent') {
+      const freq = isMoving ? 7.8 : 4.2;
+      const wave = Math.sin(t * freq + seed);
+      skewX = wave * (isMoving ? 0.12 : 0.075);
+      sx = 1 + Math.cos(t * freq + seed) * 0.04;
+      sy = 1 - Math.cos(t * freq + seed) * 0.035;
+      rot = wave * 0.04;
+    } else if (animStyle === 'mech_float') {
+      const pulse = Math.sin(t * 5.8 + seed);
+      rot = Math.sin(t * 2.6 + seed) * 0.10;
+      sx = 1 + pulse * 0.038;
+      sy = 1 - pulse * 0.032;
+    } else if (animStyle === 'heavy') {
+      const breath = Math.sin(t * 2.9 + seed);
+      sx = 1 + breath * 0.036;
+      sy = 1 - breath * 0.032;
+      rot = Math.sin(t * 1.9 + seed) * (isMoving ? 0.07 : 0.032);
+      skewX = Math.sin(t * 1.9 + seed) * 0.03;
+    } else if (animStyle === 'agile') {
+      const freq = isMoving ? 9.0 : 5.4;
+      const bounce = Math.sin(t * freq + seed);
+      sx = 1 - bounce * 0.042;
+      sy = 1 + bounce * 0.048;
+      skewX = Math.sin(t * (freq * 0.5) + seed) * (isMoving ? 0.10 : 0.065);
+      offY = -Math.abs(bounce) * (size * (isMoving ? 0.035 : 0.02));
+    } else {
+      // QUADRUPED: Firmly grounded paws + cohesive chest breath + lively trot/gallop squash-and-stretch!
+      if (isMoving) {
+        const gallop = Math.sin(walkPhase);
+        sx = 1 + gallop * 0.075;
+        sy = 1 - gallop * 0.065;
+        skewX = gallop * 0.06;
+      } else {
+        const breath = Math.sin(t * 3.8 + seed);
+        sx = 1 + breath * 0.038;
+        sy = 1 - breath * 0.034;
+        skewX = Math.sin(t * 2.1 + seed) * 0.042;
       }
-      return;
     }
 
-    // 3. SERPENT: Smooth 4-slice traveling S-curve spine slither!
-    if (animStyle === 'serpent') {
-      const strips = 4;
-      const sh = ih / strips;
-      const dh = size / strips;
-      const speed = isMoving ? 9.0 : 5.4;
-      const amp = (isMoving ? 0.084 : 0.054) * size;
-      for (let i = 0; i < strips; i++) {
-        const waveX = Math.sin(t * speed + seed + i * 0.95) * amp;
-        ctx.drawImage(img, 0, i * sh, iw, sh + 0.6, -half + waveX, -half + i * dh, size, dh + 1.2);
-      }
-      return;
+    if (attackSwing > 0) {
+      const strike = Math.sin(attackSwing * Math.PI);
+      sx += strike * 0.09;
+      sy -= strike * 0.06;
+      skewX += strike * 0.10;
     }
 
-    // 4. MECH_FLOAT: Levitating magnetic/arcane gyration + pulse!
-    if (animStyle === 'mech_float') {
-      const gyrate = Math.sin(t * 3.2 + seed) * 0.14;
-      const pulse = 1 + Math.sin(t * 7.2 + seed) * 0.048;
-      ctx.save();
-      ctx.rotate(gyrate);
-      ctx.scale(pulse, 2 - pulse);
-      ctx.drawImage(img, -half, -half, size, size);
-      ctx.restore();
-      return;
-    }
-
-    // 5. HEAVY: Rooted legs + heavy breathing upper torso & shoulder sway!
-    if (animStyle === 'heavy') {
-      const breath = Math.sin(t * 3.4 + seed);
-      const sway = Math.sin(t * 2.1 + seed) * 0.065;
-      ctx.drawImage(img, 0, ih * 0.65, iw, ih * 0.35, -half, -half + size * 0.65, size, size * 0.35);
-      ctx.save();
-      ctx.translate(0, size * 0.17 + breath * size * 0.024);
-      ctx.rotate(sway);
-      ctx.scale(1 - breath * 0.028, 1 + breath * 0.052);
-      ctx.drawImage(img, 0, 0, iw, ih * 0.70, -half, -size * 0.67, size, size * 0.70);
-      ctx.restore();
-      return;
-    }
-
-    // 6. AGILE: Crisp fighting stance bobbing + torso lean!
-    if (animStyle === 'agile') {
-      const stance = Math.sin(t * 6.2 + seed);
-      const lean = Math.sin(t * 3.1 + seed) * 0.095;
-      ctx.drawImage(img, 0, ih * 0.64, iw, ih * 0.36, -half, -half + size * 0.64, size, size * 0.36);
-      ctx.save();
-      ctx.translate(0, size * 0.16 + Math.abs(stance) * -size * 0.04);
-      ctx.rotate(lean);
-      ctx.drawImage(img, 0, 0, iw, ih * 0.69, -half, -size * 0.66, size, size * 0.69);
-      ctx.restore();
-      return;
-    }
-
-    // 7. QUADRUPED: Grounded paws + breathing chest + swaying head/tail (or gallop bounce in battle!)
-    if (isMoving) {
-      const gallop = Math.sin(walkPhase);
-      ctx.save();
-      ctx.scale(1 + gallop * 0.08, 1 - gallop * 0.07);
-      ctx.drawImage(img, -half, -half, size, size);
-      ctx.restore();
-      return;
-    }
-    const breath = Math.sin(t * 4.2 + seed);
-    const sway = Math.sin(t * 2.4 + seed) * (size * 0.03);
-    ctx.drawImage(img, 0, ih * 0.72, iw, ih * 0.28, -half, -half + size * 0.72, size, size * 0.28);
-    ctx.drawImage(
-      img,
-      0, ih * 0.35, iw, ih * 0.41,
-      -half + sway * 0.5, -half + size * 0.35 + breath * size * 0.022,
-      size * (1 + breath * 0.032), size * 0.41
-    );
-    const headBob = Math.sin(t * 4.2 + seed - 0.55) * (size * 0.028);
-    ctx.drawImage(img, 0, 0, iw, ih * 0.39, -half + sway, -half + headBob, size, size * 0.39);
+    ctx.save();
+    ctx.translate(0, pivotY + offY);
+    if (skewX) ctx.transform(1, 0, skewX, 1, 0, 0);
+    if (rot) ctx.rotate(rot);
+    ctx.scale(sx, sy);
+    ctx.drawImage(img, -half, -half - pivotY, size, size);
+    ctx.restore();
   }
 
   _drawAmbientLifeParticles(ctx, x, y, half, def, u, isBehind, isWild) {
@@ -1142,65 +1104,56 @@ export class GameRenderer {
       }
     }
 
-    // 6. Clean Name / Price / Level / Boss Tag (Refined dark-obsidian & antique-gold micro-badges)
-    const showName = isWild || isSelected || def.legendary || def.isMega || u.isPlazaBoss || side === 'ally';
-    if (showName && !u.skipLabel) {
-      const pTag = (!isWild && def.passiveTier >= 1) ? def.passiveIcon : '';
-      const isCompactWild = isWild && !isSelected && !def.legendary;
-      const ly = y + half * 0.56 + (isCompactWild ? 9 : 10);
+    // 6. Clutter-Free Minimal Badges (NO creature names on the battlefield — keeps late-game swarms ultra-clean!)
+    if (!u.skipLabel) {
+      const ly = y + half * 0.52 + 8;
 
       if (isWild && !u.isPlazaBoss) {
+        // Wild Pen: tiny price coin badge only (✦ marks the 8 rare MEGA-eligible cores, ★ marks Mythics)
         const canFamilyMega = Boolean(def.familyMegaId);
         const prefix = def.legendary ? '★' : (canFamilyMega ? '✦' : '');
-        const namePart = `${prefix}${def.name}`;
-        const pricePart = ` ${def.catchCost}G`;
-        ctx.font = def.legendary
-          ? '800 10.5px "PingFang SC", "Microsoft YaHei", sans-serif'
-          : (isSelected ? '800 10px "PingFang SC", "Microsoft YaHei", sans-serif' : '700 8.5px "PingFang SC", "Microsoft YaHei", sans-serif');
-        const nw = ctx.measureText(namePart).width;
-        const pw = ctx.measureText(pricePart).width;
-        const tw = nw + pw + (isCompactWild ? 6 : 9);
-        const pillH = isCompactWild ? 12 : 14;
+        const pricePart = `${prefix}${def.catchCost}G`;
+        ctx.font = (def.legendary || canFamilyMega)
+          ? '800 9px "PingFang SC", "Microsoft YaHei", sans-serif'
+          : '700 8px "PingFang SC", "Microsoft YaHei", sans-serif';
+        const tw = ctx.measureText(pricePart).width + 7;
+        const pillH = 11.5;
         const rx = x - tw * 0.5;
         const ry = ly - pillH + 2.5;
 
-        ctx.fillStyle = def.legendary ? 'rgba(38, 22, 10, 0.92)' : (canFamilyMega ? 'rgba(22, 18, 10, 0.88)' : 'rgba(9, 13, 20, 0.82)');
+        ctx.fillStyle = def.legendary
+          ? 'rgba(42, 24, 9, 0.92)'
+          : (canFamilyMega ? 'rgba(30, 22, 10, 0.9)' : 'rgba(11, 12, 16, 0.78)');
         ctx.fillRect(rx, ry, tw, pillH);
         ctx.strokeStyle = def.legendary
-          ? 'rgba(255, 224, 132, 0.9)'
-          : (isSelected ? 'rgba(255, 224, 140, 0.9)' : (canFamilyMega ? 'rgba(232, 182, 74, 0.62)' : 'rgba(130, 148, 174, 0.24)'));
-        ctx.lineWidth = (def.legendary || isSelected || canFamilyMega) ? 1.05 : 0.65;
+          ? 'rgba(255, 220, 120, 0.9)'
+          : (isSelected ? 'rgba(255, 224, 140, 0.92)' : (canFamilyMega ? 'rgba(234, 184, 78, 0.72)' : 'rgba(170, 152, 118, 0.25)'));
+        ctx.lineWidth = (def.legendary || isSelected || canFamilyMega) ? 1.0 : 0.65;
         ctx.strokeRect(rx, ry, tw, pillH);
 
-        ctx.textAlign = 'left';
-        const tx = x - (nw + pw) * 0.5;
-        ctx.fillStyle = def.legendary ? '#ffe8a3' : (canFamilyMega ? '#fce6b2' : '#d8e2ee');
-        ctx.fillText(namePart, tx, ly);
-        ctx.fillStyle = '#f2c14e';
-        ctx.fillText(pricePart, tx + nw, ly);
-      } else {
-        const label = u.isPlazaBoss
-          ? `☠ ${u.title || def.name}`
-          : (def.isMega
-            ? `★${def.name}`
-            : `${pTag}${def.name}${def.isMaxNormal ? '·满' : (def.lvl > 1 ? `·${def.lvl}` : '')}`);
-        ctx.font = (def.legendary || def.isMega || u.isPlazaBoss)
-          ? '800 11px "PingFang SC", "Microsoft YaHei", sans-serif'
-          : '700 10px "PingFang SC", "Microsoft YaHei", sans-serif';
-        const tw = ctx.measureText(label).width + 9;
-        const pillH = 14;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = def.legendary ? '#ffe8a3' : (canFamilyMega ? '#ffd978' : '#e6c57a');
+        ctx.fillText(pricePart, x, ly);
+      } else if (u.isPlazaBoss || def.isMega || (side === 'ally' && def.isMaxNormal)) {
+        // Battle / Prep: ZERO names on regular units; only crisp minimal crown/tier pips on Boss, MEGA, and Lv.100 allies!
+        const badgeTxt = u.isPlazaBoss
+          ? `☠ ${u.title || '魔窟霸主'}`
+          : (def.isMega ? '★ MEGA' : (def.familyMegaId ? '✦ Lv.100' : 'Lv.100'));
+        ctx.font = (u.isPlazaBoss || def.isMega)
+          ? '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif'
+          : '800 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+        const tw = ctx.measureText(badgeTxt).width + 8;
+        const pillH = 12;
         const rx = x - tw * 0.5;
         const ry = ly - pillH + 2.5;
-        ctx.fillStyle = u.isPlazaBoss ? 'rgba(62, 10, 22, 0.94)' : (def.isMega ? 'rgba(48, 28, 8, 0.92)' : 'rgba(9, 13, 20, 0.84)');
+        ctx.fillStyle = u.isPlazaBoss ? 'rgba(64, 10, 20, 0.94)' : (def.isMega ? 'rgba(50, 28, 8, 0.92)' : 'rgba(14, 13, 18, 0.85)');
         ctx.fillRect(rx, ry, tw, pillH);
-        ctx.strokeStyle = u.isPlazaBoss
-          ? '#ff6b81'
-          : (def.isMega ? '#ffe066' : (def.isMaxNormal ? 'rgba(250, 204, 21, 0.65)' : 'rgba(214, 174, 92, 0.34)'));
-        ctx.lineWidth = (def.isMega || u.isPlazaBoss) ? 1.2 : 0.8;
+        ctx.strokeStyle = u.isPlazaBoss ? '#ff6b81' : (def.isMega ? '#ffe066' : 'rgba(222, 180, 92, 0.65)');
+        ctx.lineWidth = (u.isPlazaBoss || def.isMega) ? 1.15 : 0.8;
         ctx.strokeRect(rx, ry, tw, pillH);
-        ctx.fillStyle = u.isPlazaBoss ? '#ffccd5' : (def.isMega ? '#ffe89c' : (def.legendary ? '#ffd98a' : (side === 'enemy' ? '#ffb3b3' : (def.isMaxNormal ? '#fde68a' : '#e6eef8'))));
+        ctx.fillStyle = u.isPlazaBoss ? '#ffccd5' : (def.isMega ? '#ffe89c' : '#f3d78a');
         ctx.textAlign = 'center';
-        ctx.fillText(label, x, ly);
+        ctx.fillText(badgeTxt, x, ly);
       }
     }
 
@@ -1434,52 +1387,68 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // 4. 7 ROTATING MEGA EVOLUTION PEDESTALS
+    // 4. 7 STONE PEDESTALS (Each wave 4 random pedestals awaken from the 8 curated MEGA aces; 3 rest dormant!)
     if (sim.config.megaAltar && sim.megaOffers.length === 7) {
       for (let i = 0; i < 7; i++) {
         const offer = sim.megaOffers[i];
         const ped = PLAZA_PEDESTALS_WORLD[i];
+
+        if (!offer) {
+          // Dormant stone pedestal — faint ancient engraved ring, zero clutter
+          if (!isOverview) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(182, 152, 98, 0.24)';
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.ellipse(ped.x, ped.y + 1, 22, 11, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          continue;
+        }
+
         const megaDef = UNITS[offer.megaId];
         if (!megaDef) continue;
         const matched = Boolean(sim.findMaxedMatchForAltar(sim.human, offer.needId));
 
-        if (matched) {
-          ctx.save();
-          ctx.strokeStyle = '#ffe066';
-          ctx.lineWidth = isOverview ? 5 : 2.6;
-          ctx.beginPath();
-          ctx.ellipse(ped.x, ped.y + 4, 42, 22, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
+        // Illuminated golden rune ring sitting dead-center on the painted stone top
+        ctx.save();
+        ctx.strokeStyle = matched ? '#ffe066' : 'rgba(232, 186, 86, 0.72)';
+        ctx.lineWidth = isOverview ? 5 : (matched ? 2.6 : 1.6);
+        ctx.beginPath();
+        ctx.ellipse(ped.x, ped.y + 1, matched ? 32 : 25, matched ? 16 : 12.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
 
+        // Spirit stands squarely ON TOP of the stone plinth (feet/shadow centered at ped.x, ped.y)
         this._drawMonsterSprite(ctx, {
           typeId: offer.megaId,
           x: ped.x,
-          y: ped.y - 16,
+          y: ped.y - 14,
           hp: megaDef.hp,
           maxHp: megaDef.hp,
           animSeed: i * 1.4,
           hitFlash: 0,
           skipLabel: true,
-        }, 'wild', matched, false, false, false, 0.84, isOverview);
+        }, 'wild', matched, false, false, false, 0.76, isOverview);
 
+        // Compact single-line forged-gold pedestal tag pinned on the stone front face (zero overlap with neighbors!)
         if (!isOverview) {
-          const topTxt = `🌟${megaDef.name.replace('MEGA·', '')}`;
-          const botTxt = matched ? '⚡点击立即超进!' : `需满级:${offer.needName}`;
+          const pillTxt = matched ? '★ 点击超进!' : `✦ ${offer.needName}`;
           ctx.save();
-          ctx.font = '800 9.5px "Microsoft YaHei", sans-serif';
-          const tw = Math.max(ctx.measureText(topTxt).width, ctx.measureText(botTxt).width) + 12;
-          ctx.fillStyle = matched ? 'rgba(68, 18, 92, 0.94)' : 'rgba(9, 14, 22, 0.88)';
-          ctx.fillRect(ped.x - tw * 0.5, ped.y + 10, tw, 25);
-          ctx.strokeStyle = matched ? '#ffe066' : 'rgba(192, 132, 252, 0.55)';
-          ctx.lineWidth = matched ? 1.5 : 1;
-          ctx.strokeRect(ped.x - tw * 0.5, ped.y + 10, tw, 25);
+          ctx.font = '800 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+          const tw = ctx.measureText(pillTxt).width + 10;
+          const ph = 14;
+          const px = ped.x - tw * 0.5;
+          const py = ped.y + 12;
+          ctx.fillStyle = matched ? 'rgba(72, 42, 8, 0.94)' : 'rgba(13, 12, 16, 0.88)';
+          ctx.fillRect(px, py, tw, ph);
+          ctx.strokeStyle = matched ? '#ffe066' : 'rgba(214, 174, 92, 0.58)';
+          ctx.lineWidth = matched ? 1.4 : 0.9;
+          ctx.strokeRect(px, py, tw, ph);
           ctx.textAlign = 'center';
-          ctx.fillStyle = '#ffe066';
-          ctx.fillText(topTxt, ped.x, ped.y + 20);
-          ctx.fillStyle = matched ? '#7ef2a6' : '#cbd5e1';
-          ctx.fillText(botTxt, ped.x, ped.y + 31);
+          ctx.fillStyle = matched ? '#fff3bf' : '#eed8a1';
+          ctx.fillText(pillTxt, ped.x, py + 10.2);
           ctx.restore();
         }
       }
@@ -1491,7 +1460,7 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       const landmarks = [
         { x: strip.x + westW * 0.5, y: strip.y + strip.h - 42, txt: '星辉秘泉 · 遗迹西翼', col: '#93e5ff', border: 'rgba(114, 224, 255, 0.55)' },
-        { x: core.x + 1050,         y: core.y + 84,          txt: '★ 7格超级进化祭坛',   col: '#ffe58f', border: 'rgba(255, 224, 102, 0.72)' },
+        { x: core.x + 975,          y: core.y + 84,          txt: '★ 超进神坛 · 每波4座点亮', col: '#ffe58f', border: 'rgba(255, 224, 102, 0.72)' },
         { x: eastX + eastW * 0.5,   y: strip.y + strip.h - 42, txt: '黄金晶殿 · 遗迹东翼', col: '#ffd98a', border: 'rgba(244, 196, 78, 0.55)' },
       ];
       for (const lm of landmarks) {

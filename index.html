@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
   <link rel="icon" href="assets/sprites/relic_seal.png" type="image/png" />
-  <link rel="stylesheet" href="css/style.css?v=9" />
+  <link rel="stylesheet" href="css/style.css?v=10" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
@@ -31,7 +31,9 @@
           <button id="btn-open-type-guide" class="circle-action-btn" title="8属性克制">
             <span>克制</span>
           </button>
-          <button id="btn-lobby-mute" class="circle-action-btn" title="音效" aria-label="切换音效">🔊</button>
+          <button id="btn-lobby-mute" class="circle-action-btn icon-only" title="音效" aria-label="切换音效">
+            <svg class="ui-svg-sm" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3.2L11 4v12l-4.3-3.5H3.5z" fill="currentColor"/><path d="M13.8 7.2a4 4 0 010 5.6M15.8 5.2a6.8 6.8 0 010 9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
         </div>
       </header>
 
@@ -45,16 +47,16 @@
         <div class="mode-cards-row" data-config="mode">
           <button class="mode-card" data-val="survival">
             <span class="mc-title">无尽生存</span>
-            <span class="mc-desc">650金 · 极限扛波</span>
+            <span class="mc-desc">480金 · 长线扛波</span>
           </button>
           <button class="mode-card active" data-val="fast_duel">
             <span class="mc-tag">推荐</span>
             <span class="mc-title">极速决斗</span>
-            <span class="mc-desc">750金 · 精挑开局</span>
+            <span class="mc-desc">520金 · 稳步发育</span>
           </button>
           <button class="mode-card" data-val="duel">
             <span class="mc-title">标准决斗</span>
-            <span class="mc-desc">450金 · 经典节奏</span>
+            <span class="mc-desc">340金 · 深度慢热</span>
           </button>
         </div>
 
@@ -68,7 +70,7 @@
         </button>
 
         <button id="btn-open-rules" class="rules-summary-pill">
-          <span id="home-rules-summary" class="rsp-text">收入200 · 40命 · 标准节奏 · 超进祭坛开 · 寻蛋开</span>
+          <span id="home-rules-summary" class="rsp-text">收入120 · 40命 · 标准节奏 · 超进祭坛开 · 寻蛋开</span>
           <span class="rsp-edit">自定义规则 ▸</span>
         </button>
 
@@ -111,7 +113,7 @@
               <path d="M10 5.4L12.6 10 10 14.6 7.4 10z" fill="#7c4a08" opacity="0.72"/>
               <defs><radialGradient id="goldCoinGrad" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#fff4bf"/><stop offset="55%" stop-color="#e5aa32"/><stop offset="100%" stop-color="#8c540b"/></radialGradient></defs>
             </svg>
-            <span id="res-gold">750</span>
+            <span id="res-gold">520</span>
           </div>
           <div class="stat-badge master" title="太古神印上限（限1只神兽）">
             <svg class="hud-svg-ico relic" viewBox="0 0 20 20" aria-hidden="true">
@@ -141,7 +143,7 @@
             <span id="chip-rank-dot" class="cc-dot" style="background:#e63946"></span>
             <span id="chip-rank-text">P1 · #1/10 榜</span>
           </button>
-          <span id="chip-army-text" class="corner-stat-chip">我军 0 · 野生 25</span>
+          <span id="chip-army-text" class="corner-stat-chip">我军 0 · 野生 18</span>
         </div>
 
         <div class="stage-corner-right">
@@ -269,54 +271,63 @@
       <div id="drawer-army" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
-          <div>
-            <div class="sheet-title">⚔ 军团总管 · 升阶觉醒 & 布阵</div>
-            <div id="army-threat-bar" class="sheet-sub">升2阶觉醒被动 · 升满Lv.100且命中本波7格祭坛可超进</div>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 16L15 5M12 4l4 4M5 4l3 3M13 13l3 3M4 4l12 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/></svg></span>
+            <div>
+              <div class="sheet-title">军团总管 · 升阶觉醒 & 布阵</div>
+              <div id="army-threat-bar" class="sheet-sub">仅8只限定核心可满级超进 · 其余为Lv.100战术兵种</div>
+            </div>
           </div>
-          <button class="sheet-close" data-close="drawer-army">✕</button>
+          <button class="sheet-close" data-close="drawer-army" aria-label="关闭">✕</button>
         </div>
         <div class="army-toolbar">
-          <button id="btn-army-weakest" class="mini-gold-btn">▲ 均升最弱</button>
-          <button id="btn-army-carry" class="mini-gold-btn">★ 优先主C</button>
-          <button id="btn-army-arrange" class="mini-steel-btn">⚡ 自动三排</button>
+          <button id="btn-army-weakest" class="mini-gold-btn">均升最弱</button>
+          <button id="btn-army-carry" class="mini-gold-btn">优先主C</button>
+          <button id="btn-army-arrange" class="mini-steel-btn">自动三排</button>
           <button id="btn-army-reserve" class="mini-steel-btn">留息: 0G</button>
         </div>
         <div id="army-group-list" class="sheet-scroll-list"></div>
       </div>
 
-      <!-- Sheet 2: PC-Authentic 7-Pedestal Rotating MEGA Evolution Altar (NO Fusion!) -->
+      <!-- Sheet 2: Rotating 4-of-7 Stone Pedestals MEGA Evolution Altar -->
       <div id="drawer-altar" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
-          <div>
-            <div class="sheet-title">★ 本波超级进化祭坛（7格每波刷新）</div>
-            <div class="sheet-sub">仅特定 15 只超进核心可升满 Lv.100 免费超进（每种限1只），其余为 Lv.100 战术兵种</div>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><polygon points="10,1.5 12.6,7.1 18.6,7.8 14.1,12 15.3,18 10,15 4.7,18 5.9,12 1.4,7.8 7.4,7.1" fill="currentColor"/></svg></span>
+            <div>
+              <div class="sheet-title">本波超级进化祭坛（点亮4座石台）</div>
+              <div class="sheet-sub">全图仅8只核心可升满Lv.100超进（每波点亮4座，每种限1只）</div>
+            </div>
           </div>
           <div class="sheet-head-right">
             <button id="btn-auto-mega" class="switch-btn mini">自动超进 关</button>
-            <button class="sheet-close" data-close="drawer-altar">✕</button>
+            <button class="sheet-close" data-close="drawer-altar" aria-label="关闭">✕</button>
           </div>
         </div>
         <div id="altar-slots-list" class="sheet-scroll-list"></div>
-        <div class="sheet-footer-chain">荒兽→雷霆→霜水→烈焰→翠毒→虚空→岩钢→荒兽 | 每波自动刷新7格超进位</div>
+        <div class="sheet-footer-chain">荒兽→雷霆→霜水→烈焰→翠毒→虚空→岩钢→荒兽 | 每波随机点亮 4 座石台</div>
       </div>
 
       <!-- Sheet 3: 2 Summoning Finder Totems -->
       <div id="drawer-finder" class="game-sheet compact hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
-          <div>
-            <div class="sheet-title">🔮 灵兽搜寻图腾（×2）</div>
-            <div class="sheet-sub">设定每波结束后野生园新刷 4 只灵兽的系别偏向</div>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest cyan"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="10" cy="10" r="3" fill="currentColor"/><path d="M10 1.5v2.5M10 16v2.5M1.5 10H4M16 10h2.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+            <div>
+              <div class="sheet-title">灵兽搜寻图腾（×2）</div>
+              <div class="sheet-sub">设定每波结束后野生园新刷 3 只灵兽的系别偏向</div>
+            </div>
           </div>
-          <button class="sheet-close" data-close="drawer-finder">✕</button>
+          <button class="sheet-close" data-close="drawer-finder" aria-label="关闭">✕</button>
         </div>
         <div class="finder-section">
-          <div class="finder-slot-title">左侧图腾（1号）</div>
+          <div class="finder-slot-title">左侧图腾 · 1号秘印</div>
           <div id="finder-slot-0" class="finder-el-grid"></div>
         </div>
         <div class="finder-section">
-          <div class="finder-slot-title">右侧图腾（2号）</div>
+          <div class="finder-slot-title">右侧图腾 · 2号秘印</div>
           <div id="finder-slot-1" class="finder-el-grid"></div>
         </div>
       </div>
@@ -325,28 +336,54 @@
       <div id="drawer-scoreboard" class="game-sheet compact hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
-          <div>
-            <div class="sheet-title">🏆 10人生存榜 · 点击切换赛道寻蛋/侦察</div>
-            <div class="sheet-sub">左邻攻我 · 我攻右邻 · 切各赛道可亲手寻找隐藏神秘灵蛋</div>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 15h14l-1.5-8.5L12 10l-2-5-2 5-3.5-3.5L3 15z" fill="currentColor"/></svg></span>
+            <div>
+              <div class="sheet-title">10人生存榜 · 切换赛道侦察寻蛋</div>
+              <div class="sheet-sub">左邻攻我 · 我攻右邻 · 点击任意领主切入其秘境战场</div>
+            </div>
           </div>
-          <button class="sheet-close" data-close="drawer-scoreboard">✕</button>
+          <button class="sheet-close" data-close="drawer-scoreboard" aria-label="关闭">✕</button>
         </div>
         <div id="scoreboard-list" class="sheet-scroll-list sb-grid-list"></div>
       </div>
 
-      <!-- Sheet 6: In-Game Menu -->
+      <!-- Sheet 6: In-Game Menu (Bespoke Forged-Obsidian & Antique-Gold Command Rows — ZERO OS Emojis!) -->
       <div id="drawer-menu" class="game-sheet compact hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
-          <div class="sheet-title">⚙ 对局菜单</div>
-          <button class="sheet-close" data-close="drawer-menu">✕</button>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 2.2v2.1M10 15.7v2.1M2.2 10h2.1M15.7 10h2.1M4.5 4.5l1.5 1.5M14 14l1.5 1.5M15.5 4.5L14 6M6 14l-1.5 1.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+            <div class="sheet-title">对局菜单</div>
+          </div>
+          <button class="sheet-close" data-close="drawer-menu" aria-label="关闭">✕</button>
         </div>
         <div class="menu-sheet-body">
-          <button id="btn-menu-codex" class="menu-row-btn">📖 灵兽图鉴 & 觉醒被动/MEGA路线</button>
-          <button id="btn-menu-types" class="menu-row-btn">✦ 查看 8 大系别克制循环</button>
-          <button id="btn-menu-arrange" class="menu-row-btn">⚡ 一键智能三排布阵（前坦/中群/后射）</button>
-          <button id="btn-mute" class="menu-row-btn">🔊 音效：已开启</button>
-          <button id="btn-back-lobby" class="menu-row-btn danger">↩ 返回游戏首页</button>
+          <button id="btn-menu-codex" class="menu-row-btn">
+            <span class="menu-ico-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h9.5a2 2 0 012 2v11H6a2 2 0 00-2 2v-15z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 15.5h11.5M7.5 7.5h5M7.5 10.5h3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+            <span class="menu-row-text">灵兽图鉴 · 兵种定位 &amp; 8大超进核心</span>
+            <span class="menu-row-arrow">›</span>
+          </button>
+          <button id="btn-menu-types" class="menu-row-btn">
+            <span class="menu-ico-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><polygon points="10,2 12.2,7.8 18,10 12.2,12.2 10,18 7.8,12.2 2,10 7.8,7.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+            <span class="menu-row-text">查看 8 大系别克制循环</span>
+            <span class="menu-row-arrow">›</span>
+          </button>
+          <button id="btn-menu-arrange" class="menu-row-btn">
+            <span class="menu-ico-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="5.5" r="1.6" fill="currentColor"/><circle cx="13" cy="10" r="1.6" fill="currentColor"/><circle cx="10" cy="14.5" r="1.6" fill="currentColor"/></svg></span>
+            <span class="menu-row-text">一键智能三排布阵（前坦 / 中群 / 后射）</span>
+            <span class="menu-row-arrow">›</span>
+          </button>
+          <button id="btn-mute" class="menu-row-btn">
+            <span class="menu-ico-wrap" id="menu-mute-ico"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3.2L11 4v12l-4.3-3.5H3.5z" fill="currentColor"/><path d="M13.8 7.2a4 4 0 010 5.6M15.8 5.2a6.8 6.8 0 010 9.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span>
+            <span class="menu-row-text" id="menu-mute-label">音效：已开启</span>
+            <span class="menu-row-arrow">›</span>
+          </button>
+          <button id="btn-back-lobby" class="menu-row-btn danger">
+            <span class="menu-ico-wrap danger"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M9 5L4 10l5 5M4.5 10h9a3 3 0 013 3v1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="menu-row-text">返回游戏首页</span>
+            <span class="menu-row-arrow">›</span>
+          </button>
         </div>
       </div>
 
@@ -370,20 +407,23 @@
     <div id="modal-rules" class="modal-overlay hidden">
       <div class="modal-card rules-modal-card">
         <div class="sheet-header">
-          <div>
-            <div class="sheet-title">⚙ 自定义对局规则（6 项经典设定）</div>
-            <div id="mode-summary" class="sheet-sub">极速决斗 · 初始750金 · 10大独立地貌 · 第10波起每波全图霸主降临 · 3%利息</div>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10 2.2v2.1M10 15.7v2.1M2.2 10h2.1M15.7 10h2.1M4.5 4.5l1.5 1.5M14 14l1.5 1.5M15.5 4.5L14 6M6 14l-1.5 1.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span>
+            <div>
+              <div class="sheet-title">自定义对局规则（6 项经典设定）</div>
+              <div id="mode-summary" class="sheet-sub">极速决斗 · 初始520金 · 10大独立地貌 · 第10波起霸主渐进降临 · 3%利息</div>
+            </div>
           </div>
-          <button class="sheet-close" data-close="modal-rules">✕</button>
+          <button class="sheet-close" data-close="modal-rules" aria-label="关闭">✕</button>
         </div>
         <div class="rules-modal-body">
           <div class="config-group">
-            <div class="config-label">回合收入（每波 = 收入 × 波次）</div>
+            <div class="config-label">回合收入（每波 = 收入 × 波次，上限12倍）</div>
             <div class="seg-row four" data-config="income">
-              <button class="seg-btn" data-val="120">120</button>
+              <button class="seg-btn" data-val="90">90</button>
+              <button class="seg-btn active" data-val="120">120</button>
               <button class="seg-btn" data-val="160">160</button>
-              <button class="seg-btn active" data-val="200">200</button>
-              <button class="seg-btn" data-val="250">250</button>
+              <button class="seg-btn" data-val="200">200</button>
             </div>
           </div>
 
@@ -409,8 +449,8 @@
           <div class="config-toggles">
             <div class="toggle-item">
               <div>
-                <div class="toggle-title">7格超进祭坛</div>
-                <div class="toggle-desc">每波刷新 · 升满超进</div>
+                <div class="toggle-title">超进石台祭坛</div>
+                <div class="toggle-desc">每波点亮4座 · 满级超进</div>
               </div>
               <button id="toggle-altar" class="switch-btn on">开启</button>
             </div>
@@ -432,18 +472,21 @@
     <div id="modal-seats" class="modal-overlay hidden">
       <div class="modal-card rules-modal-card seats-modal-card">
         <div class="sheet-header">
-          <div>
-            <div class="sheet-title">🗺 选择出生区域 · 10大秘境场景</div>
-            <div id="seats-modal-sub" class="sheet-sub">点击下方任意区域出生 · 左邻(P10)进攻你 / 你进攻右邻(P2)</div>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.5"/><polygon points="10,4.2 12,10 10,15.8 8,10" fill="currentColor"/></svg></span>
+            <div>
+              <div class="sheet-title">选择出生区域 · 10大秘境场景</div>
+              <div id="seats-modal-sub" class="sheet-sub">点击下方任意区域出生 · 左邻(P10)进攻你 / 你进攻右邻(P2)</div>
+            </div>
           </div>
           <button class="sheet-close" data-close="modal-seats" aria-label="关闭区域选择">✕</button>
         </div>
         <div class="rules-modal-body">
           <div id="seats-top" class="seats-row" role="radiogroup" aria-label="上排区域 P1-P5"></div>
-          <div class="seats-loop-bar">◀ 防左邻来袭 &nbsp; · &nbsp; 中央遗迹广场（霸主魔窟 + 7格超进） &nbsp; · &nbsp; 镜像攻右邻 ▶</div>
+          <div class="seats-loop-bar">◀ 防左邻来袭 &nbsp; · &nbsp; 中央遗迹广场（霸主魔窟 + 超进神坛） &nbsp; · &nbsp; 镜像攻右邻 ▶</div>
           <div id="seats-bottom" class="seats-row" role="radiogroup" aria-label="下排区域 P6-P10"></div>
           <div class="seats-action-row">
-            <button type="button" id="btn-seat-random" class="seat-random-btn" aria-pressed="false">🎲 随机区域</button>
+            <button type="button" id="btn-seat-random" class="seat-random-btn" aria-pressed="false">随机区域</button>
             <button type="button" id="btn-seats-confirm" class="btn-play-main small-cta">确认区域</button>
           </div>
         </div>
@@ -454,8 +497,11 @@
     <div id="modal-types" class="modal-overlay hidden">
       <div class="modal-card">
         <div class="sheet-header">
-          <div class="sheet-title">✦ 8大系别精准克制表</div>
-          <button class="sheet-close" data-close="modal-types">✕</button>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><polygon points="10,2 12.2,7.8 18,10 12.2,12.2 10,18 7.8,12.2 2,10 7.8,7.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg></span>
+            <div class="sheet-title">8大系别精准克制表</div>
+          </div>
+          <button class="sheet-close" data-close="modal-types" aria-label="关闭">✕</button>
         </div>
         <div class="type-guide-body">
           <div class="type-cycle-visual">
@@ -470,8 +516,8 @@
           </div>
           <div class="type-rules-grid">
             <div class="tr-box"><strong>克制循环：</strong>顺时针克制造成 <span class="gold-text">200% 伤害</span>，逆时针被克仅 <span class="red-text">50% 伤害</span>。</div>
-            <div class="tr-box"><strong>超级进化规则：</strong>全图仅 <b>15 只特定王牌核心</b>（带 ✦ 标记）可升满 Lv.100 后命中 7 格祭坛免费超进（每种限 1 只）；其余 30 只为兵种小将（含少量小幅全员加攻、打斗短时提攻速及常规白板战兵）。</div>
-            <div class="tr-box"><strong>第10波魔窟霸主 & 全图寻蛋：</strong>第10波起每波中央法阵都会向全图所有存活玩家派出越来越强的魔窟霸主分出胜负；支持双指拉小看全图10大独立场景，手动全图寻蛋！</div>
+            <div class="tr-box"><strong>限定超级进化：</strong>全图仅 <b>8 只特定王牌核心</b>（野生园带 ✦ 标记）可升满 Lv.100 并在中央广场点亮的 4 座石台免费超进（每种限 1 只）；其余 37 只为兵种与精英。</div>
+            <div class="tr-box"><strong>第10波魔窟霸主 &amp; 全图寻蛋：</strong>第10波起中央法阵每波向全图存活玩家派出由弱到强渐进升级的魔窟霸主，击杀赢赏金、后期决胜负；双指可自由缩放全图10大秘境手动寻蛋！</div>
           </div>
         </div>
       </div>
@@ -481,11 +527,14 @@
     <div id="modal-codex" class="modal-overlay hidden">
       <div class="modal-card codex-modal-card">
         <div class="sheet-header">
-          <div>
-            <div class="sheet-title">📖 灵兽图鉴 · 兵种定位 & 🌟15大超进核心</div>
-            <div class="sheet-sub">仅15只核心可满级超进（每种限1只）· 兵种含少量小幅光环、短时提速与常规战兵</div>
+          <div class="sheet-title-wrap">
+            <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h9.5a2 2 0 012 2v11H6a2 2 0 00-2 2v-15z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 15.5h11.5M7.5 7.5h5M7.5 10.5h3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+            <div>
+              <div class="sheet-title">灵兽图鉴 · 兵种定位 &amp; 8大超进核心</div>
+              <div class="sheet-sub">仅8只核心可满级超进（每波点亮4座石台）· 兵种含小幅光环、短时提速与常规战兵</div>
+            </div>
           </div>
-          <button class="sheet-close" data-close="modal-codex">✕</button>
+          <button class="sheet-close" data-close="modal-codex" aria-label="关闭">✕</button>
         </div>
         <div id="codex-filter-tabs" class="berry-el-tabs"></div>
         <div id="codex-list" class="sheet-scroll-list codex-list"></div>
@@ -493,6 +542,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=9"></script>
+  <script type="module" src="js/main.js?v=10"></script>
 </body>
 </html>
