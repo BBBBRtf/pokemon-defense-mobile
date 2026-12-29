@@ -127,6 +127,29 @@ class SoundEngine {
     this.tone(659, 784, 0.09, 'sine', 0.09, 0.08);
     this.tone(784, 1046, 0.2, 'sine', 0.11, 0.16);
   }
+
+  megaEvolve() {
+    this.tone(262, 523, 0.18, 'triangle', 0.10, 0);
+    this.tone(330, 659, 0.22, 'triangle', 0.10, 0.08);
+    this.tone(392, 784, 0.26, 'sine', 0.11, 0.16);
+    this.tone(523, 1046, 0.36, 'sine', 0.13, 0.24);
+    this.tone(784, 1568, 0.42, 'sine', 0.09, 0.32);
+  }
+
+  burnPulse() {
+    const now = performance.now();
+    if (now - this._lastHitAt < 180) return;
+    this._lastHitAt = now;
+    this.tone(190, 72, 0.24, 'sawtooth', 0.055, 0);
+    this.tone(320, 110, 0.20, 'triangle', 0.04, 0.03);
+  }
+
+  coin() {
+    const now = performance.now();
+    if (now - this._lastHitAt < 90) return;
+    this._lastHitAt = now;
+    this.tone(1180, 1560, 0.06, 'sine', 0.04, 0);
+  }
 }
 
 export const sfx = new SoundEngine();

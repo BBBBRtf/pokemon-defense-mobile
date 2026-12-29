@@ -437,6 +437,9 @@ html, body {
   position: absolute;
   top: 8px;
   right: 8px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   z-index: 12;
   pointer-events: none;
 }
@@ -1381,3 +1384,132 @@ html, body {
 .codex-skill b {
   color: #7dd3fc;
 }
+
+/* ==================== CATCH-ALL, PASSIVES, MEGA EVOLUTION & ANIMATED PORTRAITS ==================== */
+.game-sheet,
+.modal-card {
+  contain: layout style paint;
+}
+
+.catch-all-chip {
+  background: linear-gradient(180deg, rgba(22, 108, 68, 0.94), rgba(11, 56, 36, 0.96));
+  border-color: #6ee7b7;
+  color: #ecfdf5;
+  box-shadow: 0 3px 14px rgba(16, 185, 129, 0.45);
+}
+
+.nav-badge.mega {
+  background: linear-gradient(135deg, #ffe066, #e879f9);
+  color: #1a0726;
+}
+
+.uact-btn.mega,
+.mini-mega-btn {
+  padding: 6px 10px;
+  border-radius: 7px;
+  border: 1.5px solid #ffe066;
+  background: linear-gradient(135deg, #9333ea 0%, #c026d3 48%, #d97706 100%);
+  color: #fffbeb;
+  font-size: 11px;
+  font-weight: 900;
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 0 14px rgba(232, 121, 249, 0.45);
+}
+.uact-btn.mega:disabled,
+.mini-mega-btn:disabled {
+  opacity: 0.45;
+  box-shadow: none;
+}
+
+.uact-btn.mega-locked {
+  border: 1px dashed rgba(216, 148, 255, 0.5);
+  background: rgba(34, 18, 48, 0.78);
+  color: #d8b4fe;
+  font-size: 10px;
+}
+
+.mega-done-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid #ffe066;
+  background: linear-gradient(135deg, rgba(88, 28, 135, 0.9), rgba(146, 64, 14, 0.9));
+  color: #fef08a;
+  font-size: 10px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.mega-lock-tag {
+  font-size: 10px;
+  color: #c084fc;
+  background: rgba(88, 28, 135, 0.28);
+  border: 1px dashed rgba(192, 132, 252, 0.4);
+  padding: 1px 6px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+
+.passive-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 800;
+  background: rgba(255, 138, 43, 0.16);
+  border: 1px solid rgba(255, 138, 43, 0.42);
+  color: #fed7aa;
+  white-space: nowrap;
+}
+.passive-pill.locked {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #94a3b8;
+}
+.passive-pill.mega {
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.34), rgba(245, 158, 11, 0.34));
+  border-color: #fde047;
+  color: #fef08a;
+}
+
+.army-card.mega-ready {
+  border-color: #f0abfc;
+  background: linear-gradient(90deg, rgba(88, 28, 135, 0.72), rgba(38, 20, 56, 0.94));
+  box-shadow: inset 0 0 18px rgba(232, 121, 249, 0.22);
+}
+.army-card.is-mega {
+  border-color: #ffe066;
+  background: linear-gradient(90deg, rgba(120, 53, 15, 0.65), rgba(59, 7, 100, 0.88));
+}
+
+.codex-chain {
+  margin-top: 4px;
+  font-size: 10px;
+  color: #e9d5ff;
+  line-height: 1.4;
+}
+
+/* Compositor-only GPU idle animation on UI portraits (respecting prefers-reduced-motion) */
+@keyframes portraitAlive {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.5px) scale(1.045, 0.97); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .portrait-frame img {
+    animation: portraitAlive 2.2s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ball-alert-dot,
+  .minimap-ball-ping,
+  .nav-badge.red {
+    animation: none;
+  }
+}
+

@@ -95,6 +95,29 @@ export function spawnFreezeSnap(player, x, y, power = 1.0) {
   }
 }
 
+// Dramatic prismatic rainbow-gold MEGA Evolution burst!
+export function spawnMegaBurst(player, x, y) {
+  pushVfx(player, { kind: 'cast_sigil', x, y: y + 10, r: 72, color: '#ffe066', life: 0.95, maxLife: 0.95 });
+  pushVfx(player, { kind: 'mega_helix', x, y, life: 0.9, maxLife: 0.9 });
+  pushVfx(player, { kind: 'pillar', x, y, color: '#f0abfc', width: 56, life: 0.78, maxLife: 0.78 });
+  pushVfx(player, { kind: 'pillar', x, y, color: '#ffe066', width: 28, life: 0.65, maxLife: 0.65 });
+  pushVfx(player, { kind: 'ring', x, y, r: 105, color: '#ffe066', life: 0.62, maxLife: 0.62, lineWidth: 4.5 });
+  pushVfx(player, { kind: 'ring', x, y, r: 145, color: '#e879f9', life: 0.75, maxLife: 0.75, lineWidth: 3.5 });
+  pushVfx(player, { kind: 'ring', x, y, r: 185, color: '#38bdf8', life: 0.85, maxLife: 0.85, lineWidth: 2.5 });
+  const palette = ['#ffe066', '#ff6b6b', '#e879f9', '#38bdf8', '#4ade80', '#ffffff'];
+  for (let i = 0; i < 20; i++) {
+    const ang = (i / 20) * Math.PI * 2;
+    const spd = 75 + Math.random() * 145;
+    pushVfx(player, {
+      kind: 'spark', x, y: y - 10,
+      vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd - 65,
+      color: palette[i % palette.length],
+      r: 3 + Math.random() * 3,
+      life: 0.55 + Math.random() * 0.3, maxLife: 0.85,
+    });
+  }
+}
+
 export function spawnElementalImpact(player, x, y, school, power = 1.0) {
   const st = SCHOOL_STYLE[school] || SCHOOL_STYLE.normal;
 
@@ -745,6 +768,45 @@ export function drawForegroundVfx(ctx, vfxList) {
       ctx.beginPath();
       ctx.arc(fx.x, fx.y, fx.r * (1 - t * 0.45), 0, Math.PI * 2);
       ctx.fill();
+    } else if (fx.kind === 'global_burn_wave') {
+      // Sweeping crimson-gold heatwave ring from Fire Spirit Global Burn passive!
+      const curR = 24 + t * fx.r;
+      ctx.translate(fx.x, fx.y);
+      ctx.scale(1, 0.62);
+      const grad = ctx.createRadialGradient(0, 0, Math.max(2, curR * 0.72), 0, 0, curR);
+      grad.addColorStop(0, 'rgba(255, 80, 15, 0)');
+      grad.addColorStop(0.76, 'rgba(255, 110, 25, 0.28)');
+      grad.addColorStop(0.93, 'rgba(255, 224, 102, 0.72)');
+      grad.addColorStop(1, 'rgba(255, 80, 15, 0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, curR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = fx.color || '#ff7b29';
+      ctx.lineWidth = 4.2 * (1 - t * 0.55);
+      ctx.beginPath();
+      ctx.arc(0, 0, curR * 0.94, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (fx.kind === 'mega_helix') {
+      // Dual spiraling DNA starlight ribbons rising during MEGA Evolution!
+      const maxH = 148;
+      const colors = ['#ffe066', '#e879f9'];
+      for (let strand = 0; strand < 2; strand++) {
+        ctx.strokeStyle = colors[strand];
+        ctx.lineWidth = 4.5 * (1 - t * 0.35);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let s = 0; s <= 18; s++) {
+          const frac = s / 18;
+          const ang = frac * Math.PI * 4 + t * Math.PI * 5 + strand * Math.PI;
+          const rad = (34 * (1 - frac * 0.45)) * (1 + t * 0.35);
+          const px = fx.x + Math.cos(ang) * rad;
+          const py = fx.y + 12 - frac * maxH * Math.min(1, t * 2.2);
+          if (s === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
     } else if (fx.kind === 'beam') {
       ctx.strokeStyle = fx.color;
       ctx.lineWidth = (fx.thick ? 13 : 7) * (1 - t * 0.45);

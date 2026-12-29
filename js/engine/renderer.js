@@ -257,15 +257,17 @@ export class GameRenderer {
       this._drawMonsterSprite(ctx, w, 'wild', isSelected, false);
     }
 
-    // 8. Depth-sorted Battle Area Armies (REAL 3D SPRITES!)
+    // 8. Depth-sorted Battle Area Armies (ANIMATED 2D MESH RIGS!)
     if (sim.phase === 'prep') {
       const sortedOwned = [...player.owned].sort((a, b) => a.y - b.y);
       for (const u of sortedOwned) {
         const isSel = viewState.selectedOwnedId === u.uid;
         const isDrag = viewState.draggingUid === u.uid;
-        const nextId = UNITS[u.typeId]?.next?.[0];
+        const uDef = UNITS[u.typeId];
+        const nextId = uDef?.next?.[0];
         const canEvolve = Boolean(laneIdx === 0 && nextId && UNITS[nextId] && player.gold >= UNITS[nextId].cost);
-        this._drawMonsterSprite(ctx, u, 'ally', isSel, isDrag, canEvolve);
+        const canMega = Boolean(laneIdx === 0 && uDef?.isMaxNormal && uDef.megaId && UNITS[uDef.megaId] && player.gold >= UNITS[uDef.megaId].cost);
+        this._drawMonsterSprite(ctx, u, 'ally', isSel, isDrag, canEvolve, canMega);
       }
     } else {
       const actors = [
@@ -457,97 +459,425 @@ export class GameRenderer {
     }
   }
 
-  _drawMonsterSprite(ctx, u, side, isSelected, isDragging, canEvolve = false) {
+  // Procedural 2D Skeletal/Mesh Deformation Engine — brings ALL 60 sprites vividly to life at 60 FPS!
+  _drawAnimatedCreatureMesh(ctx, img, size, animStyle, t, seed, isMoving, walkPhase, isFrozen, attackSwing) {
+    const half = size * 0.5;
+    const iw = img.naturalWidth || 220;
+    const ih = img.naturalHeight || 220;
+
+    if (isFrozen) {
+      ctx.drawImage(img, -half, -half, size, size);
+      return;
+    }
+
+    // 1. WINGED: Real 3-piece articulated wing-flapping rig (Left Wing + Right Wing + Soaring Body)!
+    if (animStyle === 'winged') {
+      const flapSpeed = isMoving ? 10.5 : (attackSwing > 0 ? 14.0 : 6.0);
+      const flapAmp = isMoving ? 0.34 : (attackSwing > 0 ? 0.42 : 0.25);
+      const flapPhase = t * flapSpeed + seed;
+      const flapAng = Math.sin(flapPhase) * flapAmp;
+      const wingScaleY = 1 - Math.abs(flapAng) * 0.24;
+      const bodyLift = Math.sin(flapPhase - 0.65) * (size * 0.04);
+
+      // Left wing (pivoted at left shoulder joint)
+      ctx.save();
+      ctx.translate(-size * 0.14, -size * 0.02 + bodyLift * 0.4);
+      ctx.rotate(flapAng);
+      ctx.scale(1, wingScaleY);
+      ctx.drawImage(img, 0, 0, iw * 0.375, ih, -size * 0.36, -size * 0.48, size * 0.375, size);
+      ctx.restore();
+
+      // Right wing (pivoted symmetrically at right shoulder joint)
+      ctx.save();
+      ctx.translate(size * 0.14, -size * 0.02 + bodyLift * 0.4);
+      ctx.rotate(-flapAng);
+      ctx.scale(1, wingScaleY);
+      ctx.drawImage(img, iw * 0.625, 0, iw * 0.375, ih, -size * 0.015, -size * 0.48, size * 0.375, size);
+      ctx.restore();
+
+      // Center torso & head (drawn on top with slight downstroke lift, seamlessly covering shoulder joints!)
+      ctx.drawImage(img, iw * 0.34, 0, iw * 0.32, ih, -size * 0.16, -half + bodyLift, size * 0.32, size);
+      return;
+    }
+
+    // 2. FLAME_FLOAT: 6-slice living ribbon wave (fire spirits writhe like real flames, ghosts & robes flutter!)
+    if (animStyle === 'flame_float') {
+      const strips = 6;
+      const sh = ih / strips;
+      const dh = size / strips;
+      const speed = isMoving ? 9.5 : 7.0;
+      for (let i = 0; i < strips; i++) {
+        const uFrac = i / (strips - 1);
+        const edgeWeight = 0.45 + Math.abs(uFrac - 0.42) * 1.45;
+        const waveX = Math.sin(t * speed + seed - uFrac * 3.2) * (size * 0.058) * edgeWeight;
+        const wScale = 1 + Math.sin(t * (speed + 1.4) + seed + i * 0.85) * 0.055;
+        const dw = size * wScale;
+        ctx.drawImage(img, 0, i * sh, iw, sh + 0.5, -dw * 0.5 + waveX, -half + i * dh, dw, dh + 1.1);
+      }
+      return;
+    }
+
+    // 3. SERPENT: 6-slice traveling S-curve spine slither!
+    if (animStyle === 'serpent') {
+      const strips = 6;
+      const sh = ih / strips;
+      const dh = size / strips;
+      const speed = isMoving ? 9.2 : 5.6;
+      const amp = (isMoving ? 0.088 : 0.056) * size;
+      for (let i = 0; i < strips; i++) {
+        const waveX = Math.sin(t * speed + seed + i * 0.82) * amp;
+        const wScale = 1 + Math.cos(t * speed + seed + i * 0.6) * 0.03;
+        const dw = size * wScale;
+        ctx.drawImage(img, 0, i * sh, iw, sh + 0.5, -dw * 0.5 + waveX, -half + i * dh, dw, dh + 1.1);
+      }
+      return;
+    }
+
+    // 4. MECH_FLOAT: Levitating magnetic/arcane gyration + core pulse!
+    if (animStyle === 'mech_float') {
+      const gyrate = Math.sin(t * 3.2 + seed) * 0.14;
+      const pulse = 1 + Math.sin(t * 7.6 + seed) * 0.048;
+      ctx.save();
+      ctx.rotate(gyrate);
+      ctx.scale(pulse, 2 - pulse);
+      ctx.drawImage(img, -half, -half, size, size);
+      ctx.restore();
+      return;
+    }
+
+    // 5. HEAVY: Rooted legs + heavy breathing upper torso & menacing shoulder sway!
+    if (animStyle === 'heavy') {
+      const breath = Math.sin(t * 3.4 + seed);
+      const sway = Math.sin(t * 2.1 + seed) * 0.068;
+      // Lower legs anchored firmly to ground
+      ctx.drawImage(img, 0, ih * 0.65, iw, ih * 0.35, -half, -half + size * 0.65, size, size * 0.35);
+      // Upper chest/head/arms breathing and rocking over waist pivot
+      ctx.save();
+      ctx.translate(0, size * 0.17 + breath * size * 0.025);
+      ctx.rotate(sway);
+      const sy = 1 + breath * 0.055;
+      ctx.scale(1 - breath * 0.03, sy);
+      ctx.drawImage(img, 0, 0, iw, ih * 0.70, -half, -size * 0.67, size, size * 0.70);
+      ctx.restore();
+      return;
+    }
+
+    // 6. AGILE: Crisp martial/assassin stance bobbing + upper torso lean!
+    if (animStyle === 'agile') {
+      const stance = Math.sin(t * 6.4 + seed);
+      const lean = Math.sin(t * 3.2 + seed) * 0.10;
+      ctx.drawImage(img, 0, ih * 0.64, iw, ih * 0.36, -half, -half + size * 0.64, size, size * 0.36);
+      ctx.save();
+      ctx.translate(0, size * 0.16 + Math.abs(stance) * -size * 0.04);
+      ctx.rotate(lean);
+      ctx.drawImage(img, 0, 0, iw, ih * 0.69, -half, -size * 0.66, size, size * 0.69);
+      ctx.restore();
+      return;
+    }
+
+    // 7. QUADRUPED (Default): Grounded paws + chest heave + swaying head/tail!
+    if (isMoving) {
+      // Lively bounding gallop stretch & squash!
+      const gallop = Math.sin(walkPhase);
+      ctx.save();
+      ctx.scale(1 + gallop * 0.08, 1 - gallop * 0.07);
+      ctx.drawImage(img, -half, -half, size, size);
+      ctx.restore();
+      return;
+    }
+    const breath = Math.sin(t * 4.4 + seed);
+    const sway = Math.sin(t * 2.5 + seed) * (size * 0.032);
+    // Paws planted on earth
+    ctx.drawImage(img, 0, ih * 0.72, iw, ih * 0.28, -half, -half + size * 0.72, size, size * 0.28);
+    // Mid torso & tail with breathing swell + lateral sway
+    ctx.drawImage(
+      img,
+      0, ih * 0.35, iw, ih * 0.41,
+      -half + sway * 0.5, -half + size * 0.35 + breath * size * 0.022,
+      size * (1 + breath * 0.035), size * 0.41
+    );
+    // Upper head / ears / tail tips nodding & swaying with smooth phase lag
+    const headBob = Math.sin(t * 4.4 + seed - 0.55) * (size * 0.03);
+    ctx.drawImage(
+      img,
+      0, 0, iw, ih * 0.39,
+      -half + sway, -half + headBob,
+      size, size * 0.39
+    );
+  }
+
+  // Lightweight deterministic elemental life particles & MEGA orbiting crystals (zero allocations!)
+  _drawAmbientLifeParticles(ctx, x, y, half, def, u, isBehind) {
+    const t = this.time;
+    const seed = u.animSeed || 0;
+
+    // 1. MEGA Evolution Orbiting Prismatic Starlight Gems (3D orbit passing behind & in front!)
+    if (def.isMega) {
+      const palette = ['#ffe066', '#e879f9', '#38bdf8'];
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 3; i++) {
+        const ang = t * 2.9 + seed + (i * Math.PI * 2) / 3;
+        const depth = Math.sin(ang); // < 0 behind sprite, >= 0 in front!
+        if ((isBehind && depth >= 0) || (!isBehind && depth < 0)) continue;
+        const ox = x + Math.cos(ang) * (half * 0.92);
+        const oy = y - half * 0.08 + depth * (half * 0.34) + Math.sin(t * 5 + i) * 3;
+        const r = 4.2 + (depth + 1) * 1.3;
+        ctx.fillStyle = palette[i];
+        ctx.beginPath();
+        ctx.moveTo(ox, oy - r * 1.4);
+        ctx.lineTo(ox + r, oy);
+        ctx.lineTo(ox, oy + r * 1.4);
+        ctx.lineTo(ox - r, oy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ox, oy, r * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    if (isBehind) return;
+
+    // 2. Ambient Elemental Life Motes (keeps every creature visibly energized & alive!)
+    const school = def.school || def.atk || 'normal';
+    const count = def.isMega ? 4 : (def.passiveTier >= 1 ? 3 : 2);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+
+    if (school === 'fire' || school === 'dragon') {
+      for (let i = 0; i < count; i++) {
+        const cyc = (t * 1.25 + seed * 0.37 + i * (1 / count)) % 1;
+        const px = x + Math.sin(t * 5.2 + i * 2.4 + seed) * (half * 0.48);
+        const py = y + half * 0.28 - cyc * (half * 1.25);
+        const r = (2.4 + (def.passiveTier || 0) * 0.65) * (1 - cyc * 0.6);
+        ctx.fillStyle = cyc < 0.45 ? 'rgba(255, 232, 130, 0.92)' : 'rgba(255, 95, 30, 0.78)';
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (school === 'lightning') {
+      // Live crackling micro-arcs around electric creatures & magnetic coils!
+      if (Math.sin(t * 11 + seed) > -0.25) {
+        const ang = (t * 3.8 + seed) % (Math.PI * 2);
+        const ax = x + Math.cos(ang) * half * 0.62;
+        const ay = y - half * 0.1 + Math.sin(ang) * half * 0.45;
+        ctx.strokeStyle = def.isMega ? '#7dd3fc' : '#ffe14d';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(ax - 7, ay - 4);
+        ctx.lineTo(ax + 1, ay - 1);
+        ctx.lineTo(ax - 2, ay + 4);
+        ctx.lineTo(ax + 7, ay + 6);
+        ctx.stroke();
+      }
+    } else if (school === 'ice' || school === 'water') {
+      for (let i = 0; i < count; i++) {
+        const cyc = (t * 0.85 + seed * 0.29 + i * (1 / count)) % 1;
+        const px = x + Math.cos(t * 2.6 + i * 2.2 + seed) * (half * 0.62);
+        const py = y - half * 0.55 + cyc * (half * 1.05);
+        const r = 2.3 * (1 - Math.abs(cyc - 0.5));
+        ctx.fillStyle = 'rgba(186, 244, 255, 0.85)';
+        ctx.beginPath();
+        ctx.arc(px, py, Math.max(1, r), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (school === 'psychic' || school === 'poison') {
+      for (let i = 0; i < count; i++) {
+        const ang = t * 2.3 + seed + i * (Math.PI * 2 / count);
+        const px = x + Math.cos(ang) * (half * 0.64);
+        const py = y - half * 0.12 + Math.sin(ang) * (half * 0.36);
+        ctx.fillStyle = school === 'poison' ? 'rgba(192, 132, 252, 0.8)' : 'rgba(232, 121, 249, 0.85)';
+        ctx.beginPath();
+        ctx.arc(px, py, 2.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (school === 'grass') {
+      for (let i = 0; i < count; i++) {
+        const cyc = (t * 0.9 + seed * 0.41 + i * (1 / count)) % 1;
+        const px = x + Math.sin(t * 3.1 + i * 2.1 + seed) * (half * 0.58);
+        const py = y + half * 0.22 - cyc * (half * 1.1);
+        ctx.fillStyle = 'rgba(110, 231, 183, 0.85)';
+        ctx.beginPath();
+        ctx.ellipse(px, py, 3.2, 1.5, t * 4 + i, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  _drawMonsterSprite(ctx, u, side, isSelected, isDragging, canEvolve = false, canMega = false) {
     const def = UNITS[u.typeId];
     if (!def) return;
     const spKey = getSpriteKeyForUnit(def);
     const img = assets.getSprite(spKey);
     const atkEl = ELEMENTS[def.atk] || ELEMENTS.normal;
+    const animStyle = def.animStyle || 'quadruped';
+    const isFrozen = (u.freezeTimer || 0) > 0;
 
-    // Generous, authentic game-scale sizing: Lv1 ~50px, Evolved Lv36-100 ~66-82px, Legendaries ~84-96px!
-    const lvlScale = 0.86 + Math.min(0.55, Math.log10(Math.max(1, def.lvl)) * 0.27) + (def.legendary ? 0.24 : 0);
+    // Authentic game-scale sizing: Lv1 ~48px, Evolved Lv35-100 ~64-82px, Mythics ~86px, MEGA ~98-112px!
+    const lvlScale = 0.82
+      + Math.min(0.48, Math.log10(Math.max(1, def.lvl)) * 0.24)
+      + (def.legendary ? 0.2 : 0)
+      + (def.isMega ? 0.24 : 0);
     const baseSize = side === 'wild' ? 54 : 60;
     const size = Math.round(baseSize * lvlScale);
     const half = size * 0.5;
 
-    // Kinetic combat physics: attack dash-lunge + impact knockback + rhythmic walk hop & tilt!
+    // Expressive kinetic physics: hover altitude, bounding gallop, tap/idle hops, evolve celebration, attack swing!
     const lungeX = u.lungeX || 0;
     const lungeY = u.lungeY || 0;
     const knockX = u.knockX || 0;
     const knockY = u.knockY || 0;
-    const walkHop = u.isMoving ? Math.abs(Math.sin(u.walkPhase || 0)) * -6.5 : 0;
-    const walkTilt = u.isMoving ? Math.sin(u.walkPhase || 0) * 0.09 : 0;
+    const isFloating = animStyle === 'winged' || animStyle === 'flame_float' || animStyle === 'mech_float';
+    const hoverY = isFrozen
+      ? 0
+      : (animStyle === 'winged'
+        ? -10 + Math.sin(this.time * 6.0 + u.animSeed) * 6.0
+        : (animStyle === 'flame_float' || animStyle === 'mech_float')
+          ? -8 + Math.sin(this.time * 3.8 + u.animSeed) * 5.5
+          : 0);
+    const hoverDriftX = (!isFrozen && (animStyle === 'flame_float' || animStyle === 'winged'))
+      ? Math.cos(this.time * 1.9 + u.animSeed) * 3.0
+      : 0;
 
-    const x = u.x + lungeX + knockX;
-    const y = u.y + lungeY + knockY + (isDragging ? -10 : 0);
-    // Subtle organic breathing + cast energy squash-stretch!
-    const castStretch = (u.castAnim || 0) > 0 ? 1.12 : 1.0;
-    const breath = (1 + Math.sin(this.time * 4.2 + u.animSeed) * 0.028) * castStretch;
+    const walkHop = (!isFrozen && u.isMoving && !isFloating)
+      ? Math.abs(Math.sin(u.walkPhase || 0)) * (animStyle === 'heavy' ? -5.5 : -9.5)
+      : 0;
+    const walkTilt = (!isFrozen && u.isMoving)
+      ? Math.sin(u.walkPhase || 0) * (animStyle === 'quadruped' ? 0.14 : 0.10)
+      : 0;
+    const tapLift = (u.tapBounce || 0) > 0 ? Math.sin((u.tapBounce / 0.36) * Math.PI) * -14 : 0;
+    const idleHop = (u.hopBurst || 0) > 0 ? Math.sin((u.hopBurst / 0.38) * Math.PI) * -9.5 : 0;
+    const evoBounce = (u.justEvolvedTimer || 0) > 0 ? Math.abs(Math.sin(u.justEvolvedTimer * 15)) * -12 : 0;
+    const swingWave = Math.sin((u.attackSwing || 0) * Math.PI);
+    const totalLift = hoverY + walkHop + tapLift + idleHop + evoBounce + (isDragging ? -12 : 0);
+
+    const x = u.x + lungeX + knockX + hoverDriftX;
+    const y = u.y + lungeY + knockY;
+    const castStretch = (u.castAnim || 0) > 0 ? 1.13 : (1 + swingWave * 0.10);
+    const breath = isFrozen ? 1.0 : (1 + Math.sin(this.time * 4.5 + u.animSeed) * 0.032) * castStretch;
 
     ctx.save();
 
-    // 1. Aura tactical ring on ground for aura / counter-freeze / tesla units
-    if (side !== 'wild' && (def.traits.includes('aura_atk') || def.traits.includes('aura_def') || def.skillId === 'phoenix_freeze')) {
-      ctx.strokeStyle = def.skillId === 'phoenix_freeze'
-        ? 'rgba(108, 229, 255, 0.28)'
-        : (def.traits.includes('aura_atk') ? 'rgba(247, 209, 84, 0.26)' : 'rgba(192, 102, 255, 0.28)');
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([5, 5]);
+    // 1. MEGA Evolution Rotating Prismatic Halo OR Awakened Passive Elemental Aura underfoot!
+    if (def.isMega) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.translate(x, y + half * 0.38);
+      ctx.scale(1, 0.52);
+      ctx.rotate(this.time * 1.8 + u.animSeed);
+      const mr = half * 0.96;
+      const mg = ctx.createRadialGradient(0, 0, mr * 0.2, 0, 0, mr);
+      mg.addColorStop(0, 'rgba(255, 224, 102, 0.34)');
+      mg.addColorStop(0.55, 'rgba(232, 121, 249, 0.32)');
+      mg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = mg;
       ctx.beginPath();
-      ctx.ellipse(x, y + half * 0.42, 78, 48, 0, 0, Math.PI * 2);
+      ctx.arc(0, 0, mr, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([12, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, mr * 0.85, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+      ctx.restore();
+    } else if (side !== 'wild' && (def.passiveTier >= 1 || def.traits.includes('aura_atk') || def.traits.includes('aura_def'))) {
+      const pulse = 1 + Math.sin(this.time * 5 + u.animSeed) * 0.07 + (u.passiveFlash || 0) * 0.28;
+      ctx.save();
+      ctx.strokeStyle = atkEl.color;
+      ctx.globalAlpha = 0.28 + (def.passiveTier >= 2 ? 0.16 : 0) + (u.passiveFlash || 0) * 0.45;
+      ctx.lineWidth = def.passiveTier >= 2 ? 2.2 : 1.5;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.ellipse(x, y + half * 0.40, half * 0.76 * pulse, half * 0.36 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
-    // 2. Deep grounded soft drop shadow (stays anchored near ground even while hopping!)
-    const shGrad = ctx.createRadialGradient(x, y + half * 0.42, 2, x, y + half * 0.42, half * 0.72);
+    // 2. Dynamic Ground Shadow (shrinks organically as creature flies/hops higher!)
+    const shadowScale = Math.max(0.52, 1 + totalLift * 0.016);
+    const shGrad = ctx.createRadialGradient(x, y + half * 0.42, 2, x, y + half * 0.42, half * 0.72 * shadowScale);
     shGrad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
     shGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = shGrad;
     ctx.beginPath();
-    ctx.ellipse(x, y + half * 0.42, half * 0.72, half * 0.34, 0, 0, Math.PI * 2);
+    ctx.ellipse(x, y + half * 0.42, half * 0.72 * shadowScale, half * 0.34 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // 3. Classic Warcraft III Selection / Team Ring underfoot
     let ringColor = 'rgba(72, 202, 228, 0.78)';
-    if (side === 'ally') ringColor = 'rgba(66, 165, 255, 0.85)';
+    if (side === 'ally') ringColor = def.isMega ? '#ffe066' : 'rgba(66, 165, 255, 0.85)';
     if (side === 'enemy') ringColor = 'rgba(242, 68, 68, 0.88)';
     if (def.legendary && side === 'wild') ringColor = 'rgba(216, 148, 255, 0.95)';
 
     ctx.strokeStyle = isSelected ? '#ffe082' : ringColor;
-    ctx.lineWidth = isSelected ? 2.6 : (def.legendary ? 2.2 : 1.6);
-    if (isSelected || def.legendary) {
+    ctx.lineWidth = isSelected ? 2.6 : (def.isMega ? 2.8 : (def.legendary ? 2.2 : 1.6));
+    if (isSelected || def.legendary || def.isMega) {
       ctx.shadowColor = isSelected ? '#ffd98a' : ringColor;
-      ctx.shadowBlur = 12;
+      ctx.shadowBlur = def.isMega ? 16 : 12;
     }
     ctx.beginPath();
     ctx.ellipse(x, y + half * 0.38, half * 0.58, half * 0.27, 0, 0, Math.PI * 2);
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // 4. REAL 3D DARK-FANTASY MONSTER SPRITE WITH DYNAMIC FACING, HOP, TILT, LUNGE & HIT FLASH!
-    // Compensate Y-aspect ratio in portrait zoom so EVERY 3D sprite renders 1:1 unstretched!
+    // 3b. Back-layer orbiting MEGA crystals (passes BEHIND the creature!)
+    this._drawAmbientLifeParticles(ctx, x, y + totalLift, half, def, u, true);
+
+    // 4. PROCEDURAL ANIMATED CREATURE MESH RIG (Wings flap, Flames writhe, Serpents slither, Beasts breathe & gallop!)
     const aspectFixY = this.scaleX / Math.max(0.01, this.scaleY);
     ctx.save();
-    ctx.translate(x, y - half * 0.08 + walkHop);
-    ctx.rotate((u.freezeTimer || 0) > 0 ? 0 : walkTilt);
+    ctx.translate(x, y - half * 0.08 + totalLift);
     const facing = u.facing ?? (side === 'enemy' ? 1 : -1);
     const flipX = facing > 0 ? -1 : 1;
-    const finalBreath = (u.freezeTimer || 0) > 0 ? 1.0 : breath;
-    ctx.scale(flipX * (2 - finalBreath), finalBreath * aspectFixY);
+    const attackTilt = isFrozen ? 0 : (swingWave * 0.24 * (facing > 0 ? 1 : -1));
+    ctx.rotate(walkTilt + attackTilt);
+    ctx.scale(flipX * (2 - breath), breath * aspectFixY);
+
+    // Subtle radiant back-glow for MEGA & Frenzy units
+    if (def.isMega || (u.frenzyTimer || 0) > 0) {
+      ctx.shadowColor = def.isMega ? '#f0abfc' : '#fb7185';
+      ctx.shadowBlur = def.isMega ? 18 : 12;
+    }
+
     if (img) {
-      ctx.drawImage(img, -half, -half, size, size);
+      this._drawAnimatedCreatureMesh(ctx, img, size, animStyle, this.time, u.animSeed || 0, Boolean(u.isMoving), u.walkPhase || 0, isFrozen, u.attackSwing || 0);
     } else {
       ctx.fillStyle = atkEl.color;
       ctx.beginPath();
       ctx.arc(0, 0, 14, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.shadowBlur = 0;
     ctx.restore();
 
-    // Pulsing Golden "Evolvable ▲" Chevron on Owned Units during Prep (double-tap to fast-evolve!)
-    if (canEvolve && side === 'ally') {
-      const cy = y - half * 0.95 - 12 + Math.sin(this.time * 7 + u.animSeed) * 2.5;
+    // 4b. Front-layer ambient elemental motes & front MEGA crystals!
+    this._drawAmbientLifeParticles(ctx, x, y + totalLift, half, def, u, false);
+
+    // Pulsing Prismatic "🌟MEGA" Beacon (when MAXED & affordable!) OR Golden "Evolvable ▲" Chevron during Prep!
+    if (side === 'ally' && canMega) {
+      const cy = y - half * 0.96 - 16 + totalLift + Math.sin(this.time * 6 + u.animSeed) * 3;
+      ctx.save();
+      ctx.fillStyle = 'rgba(42, 14, 62, 0.94)';
+      ctx.strokeStyle = '#ffe066';
+      ctx.lineWidth = 1.6;
+      ctx.shadowColor = '#e879f9';
+      ctx.shadowBlur = 12;
+      ctx.fillRect(x - 28, cy - 9, 56, 16);
+      ctx.strokeRect(x - 28, cy - 9, 56, 16);
+      ctx.fillStyle = '#ffe066';
+      ctx.font = '900 10px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('🌟可超进', x, cy + 3);
+      ctx.restore();
+    } else if (canEvolve && side === 'ally') {
+      const cy = y - half * 0.95 - 12 + totalLift + Math.sin(this.time * 7 + u.animSeed) * 2.5;
       ctx.fillStyle = '#ffd966';
       ctx.shadowColor = '#ffaa00';
       ctx.shadowBlur = 8;
@@ -566,7 +896,7 @@ export class GameRenderer {
 
     // Elemental Status Overlays (Ice Crystal encasement, Burning fire tongues, Shocked static!)
     if (side !== 'wild') {
-      drawUnitStatusOverlays(ctx, u, x, y + walkHop, half, this.time);
+      drawUnitStatusOverlays(ctx, u, x, y + totalLift, half, this.time);
     }
 
     // Stun halo
@@ -574,28 +904,26 @@ export class GameRenderer {
       ctx.strokeStyle = '#ffd166';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(x, y - half * 0.88, 12, 4, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y - half * 0.88 + totalLift, 12, 4, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
     // 5. Crisp Warcraft III HP Bar + Ultimate Energy Charge Bar!
     if (side !== 'wild' || isSelected || def.legendary) {
-      const bw = Math.max(34, Math.min(62, size * 0.72));
+      const bw = Math.max(34, Math.min(68, size * 0.72));
       const bh = 4.5;
       const bx = x - bw * 0.5;
-      const by = y - half * 0.92 - 8 + walkHop;
+      const by = y - half * 0.92 - 8 + totalLift;
       const pct = Math.max(0, Math.min(1, u.hp / Math.max(1, u.maxHp)));
       ctx.fillStyle = 'rgba(5, 8, 12, 0.9)';
       ctx.fillRect(bx - 1, by - 1, bw + 2, side !== 'wild' && u.maxEnergy ? bh + 5 : bh + 2);
-      ctx.fillStyle = side === 'enemy' ? '#e63946' : (side === 'wild' ? '#48cae4' : '#44d685');
+      ctx.fillStyle = side === 'enemy' ? '#e63946' : (side === 'wild' ? '#48cae4' : (def.isMega ? '#f0abfc' : '#44d685'));
       ctx.fillRect(bx, by, bw * pct, bh);
-      // Golden-Cyan Energy Shield overlay right on HP bar!
       if ((u.shieldHp || 0) > 0) {
         const spct = Math.min(1, u.shieldHp / Math.max(1, u.maxHp));
         ctx.fillStyle = '#fde047';
         ctx.fillRect(bx, by, bw * spct, 2.2);
       }
-      // Thin gleaming Mana / Ultimate Energy bar right beneath HP bar in battle!
       if (side !== 'wild' && u.maxEnergy) {
         const epct = Math.max(0, Math.min(1, (u.energy || 0) / u.maxEnergy));
         ctx.fillStyle = epct > 0.82 ? '#ffe066' : '#38bdf8';
@@ -603,19 +931,27 @@ export class GameRenderer {
       }
     }
 
-    // 6. Clean Compact Name + Role Icon / Level Tag (instant tactical readability!)
-    const showName = side === 'wild' || isSelected || def.legendary || side === 'ally';
+    // 6. Clean Compact Name + Price/Level/Passive/MEGA Badge!
+    const showName = side === 'wild' || isSelected || def.legendary || def.isMega || side === 'ally';
     if (showName) {
       const rIcon = (ROW_INFO[def.row]?.icon) || '';
+      const pTag = (side !== 'wild' && def.passiveTier >= 1) ? def.passiveIcon : '';
       const label = side === 'wild'
-        ? (def.legendary ? `★${def.name} ${def.catchCost}G` : `${rIcon}${def.name}`)
-        : `${rIcon}${def.name}${def.lvl > 1 ? `·${def.lvl}` : ''}`;
-      ctx.font = def.legendary ? '800 11px "Microsoft YaHei", sans-serif' : '700 10px "Microsoft YaHei", sans-serif';
+        ? `${def.legendary ? '★' : rIcon}${def.name} ${def.catchCost}G`
+        : (def.isMega
+          ? `🌟${def.name}`
+          : `${pTag || rIcon}${def.name}${def.isMaxNormal ? '·满' : (def.lvl > 1 ? `·${def.lvl}` : '')}`);
+      ctx.font = (def.legendary || def.isMega) ? '800 11px "Microsoft YaHei", sans-serif' : '700 10px "Microsoft YaHei", sans-serif';
       const tw = ctx.measureText(label).width + 8;
       const ly = y + half * 0.56 + 10;
-      ctx.fillStyle = 'rgba(7, 11, 16, 0.78)';
+      ctx.fillStyle = def.isMega ? 'rgba(42, 14, 62, 0.88)' : 'rgba(7, 11, 16, 0.78)';
       ctx.fillRect(x - tw * 0.5, ly - 10, tw, 13);
-      ctx.fillStyle = def.legendary ? '#ffd98a' : (side === 'enemy' ? '#ffb3b3' : '#e6eef8');
+      if (def.isMega) {
+        ctx.strokeStyle = 'rgba(255, 224, 102, 0.8)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x - tw * 0.5, ly - 10, tw, 13);
+      }
+      ctx.fillStyle = def.isMega ? '#ffe066' : (def.legendary ? '#ffd98a' : (side === 'enemy' ? '#ffb3b3' : (def.isMaxNormal ? '#fde68a' : '#e6eef8')));
       ctx.textAlign = 'center';
       ctx.fillText(label, x, ly);
     }

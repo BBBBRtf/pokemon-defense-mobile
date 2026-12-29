@@ -6,7 +6,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
-  <link rel="stylesheet" href="css/style.css?v=4" />
+  <link rel="icon" href="assets/sprites/relic_seal.png" type="image/png" />
+  <link rel="stylesheet" href="css/style.css?v=5" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
@@ -25,7 +26,7 @@
           </div>
         </div>
         <div class="home-top-actions">
-          <button id="btn-open-codex" class="circle-action-btn" title="灵兽图鉴与摆阵">
+          <button id="btn-open-codex" class="circle-action-btn" title="灵兽图鉴与超进">
             <span>图鉴</span>
           </button>
           <button id="btn-open-type-guide" class="circle-action-btn" title="8属性克制">
@@ -39,7 +40,7 @@
       <div class="home-hero">
         <div class="emblem-kicker">DARK FANTASY TACTICAL DUEL</div>
         <h1 class="home-logo">暗渊灵契</h1>
-        <div class="home-logo-sub">ABYSSAL PACT · 遗迹决斗</div>
+        <div class="home-logo-sub">ABYSSAL PACT · 升满超进 · 全员动态</div>
       </div>
 
       <!-- Clean Commercial Bottom Play Console -->
@@ -48,16 +49,16 @@
         <div class="mode-cards-row" data-config="mode">
           <button class="mode-card" data-val="survival">
             <span class="mc-title">无尽生存</span>
-            <span class="mc-desc">极限扛波</span>
+            <span class="mc-desc">850金 · 极限扛波</span>
           </button>
           <button class="mode-card active" data-val="fast_duel">
             <span class="mc-tag">推荐</span>
             <span class="mc-title">极速决斗</span>
-            <span class="mc-desc">2500金 · 25野生</span>
+            <span class="mc-desc">2500金 · 开局全抓</span>
           </button>
           <button class="mode-card" data-val="duel">
             <span class="mc-title">标准决斗</span>
-            <span class="mc-desc">经典慢发育</span>
+            <span class="mc-desc">650金 · 经典节奏</span>
           </button>
         </div>
 
@@ -85,7 +86,7 @@
           <div class="wave-chip">
             <span id="hud-wave-num" class="wc-wave">第1波</span>
             <span id="hud-phase-dot" class="wc-phase prep">备战</span>
-            <span id="hud-timer" class="wc-timer">00:40</span>
+            <span id="hud-timer" class="wc-timer">00:35</span>
           </div>
           <button id="btn-skip-prep" class="skip-wave-btn">开波▶</button>
         </div>
@@ -95,7 +96,7 @@
             <span class="sb-heart">♥</span>
             <span id="res-lives">40</span>
           </div>
-          <div class="stat-badge gold" title="金币（每波+存款利息）">
+          <div class="stat-badge gold" title="金币（每波+击杀赏金+存款利息）">
             <span class="coin-dot"></span>
             <span id="res-gold">2,500</span>
           </div>
@@ -129,6 +130,7 @@
         </div>
 
         <div class="stage-corner-right">
+          <button id="btn-catch-all" class="corner-chip catch-all-chip hidden">⚡ 一键全抓</button>
           <button id="btn-toggle-map" class="corner-chip map-chip">
             <span id="chip-map-label">🗺 全图/广场</span>
             <span id="chip-ball-dot" class="ball-alert-dot hidden">匣!</span>
@@ -230,13 +232,13 @@
       <!-- ================= CLEAN BOTTOM-SHEET DRAWERS ================= -->
       <div id="sheet-backdrop" class="sheet-backdrop hidden"></div>
 
-      <!-- Sheet 1: Mobile Army Manager & Smart 3-Row Formation -->
+      <!-- Sheet 1: Mobile Army Manager, Awakened Passives & Strict Max-Level MEGA Evolution -->
       <div id="drawer-army" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">⚔ 军团总管 · 批量进阶 & 智能布阵</div>
-            <div id="army-threat-bar" class="sheet-sub">同类自动合并，单手批量进阶与三排布阵</div>
+            <div class="sheet-title">⚔ 军团总管 · 升阶觉醒 & 🌟超级进化</div>
+            <div id="army-threat-bar" class="sheet-sub">升至2阶觉醒被动 · 升满Lv.100解锁MEGA超级进化</div>
           </div>
           <button class="sheet-close" data-close="drawer-army">✕</button>
         </div>
@@ -279,9 +281,9 @@
         <div class="harvester-bar">
           <div>
             <div class="hb-title">采果工 × <span id="berry-harvester-count">0 / 6</span></div>
-            <div class="hb-sub">每名采果工每 3 秒采集 +35 灵果</div>
+            <div class="hb-sub">每名采果工每 3 秒采集 +40 灵果</div>
           </div>
-          <button id="btn-hire-harvester" class="mini-gold-btn">雇佣 (500G)</button>
+          <button id="btn-hire-harvester" class="mini-gold-btn">雇佣 (400G)</button>
         </div>
         <div id="berry-el-tabs" class="berry-el-tabs"></div>
         <div id="berry-tech-list" class="sheet-scroll-list"></div>
@@ -459,13 +461,13 @@
       </div>
     </div>
 
-    <!-- NEW Modal: Original 38-Family Creature Codex & Formation Guide! -->
+    <!-- NEW Modal: Original 38-Family Creature Codex, Passives & MEGA Evolution Guide! -->
     <div id="modal-codex" class="modal-overlay hidden">
       <div class="modal-card codex-modal-card">
         <div class="sheet-header">
           <div>
-            <div class="sheet-title">📖 原创灵兽图鉴 · 专属能力与站位指南</div>
-            <div class="sheet-sub">每只灵兽都有独立定位与专属技能，轻松搭配神级阵容</div>
+            <div class="sheet-title">📖 灵兽图鉴 · 觉醒被动 & 🌟超级进化路线</div>
+            <div class="sheet-sub">升至2阶觉醒专属被动 · 升满Lv.100解锁MEGA超级进化</div>
           </div>
           <button class="sheet-close" data-close="modal-codex">✕</button>
         </div>
@@ -475,6 +477,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=4"></script>
+  <script type="module" src="js/main.js?v=5"></script>
 </body>
 </html>

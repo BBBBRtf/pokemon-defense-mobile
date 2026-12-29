@@ -1,10 +1,11 @@
-// Core 10-Player Cyclic Clone Combat & Signature-Skill Simulation Engine
+// Core 10-Player Cyclic Clone Combat, Awakened Passives & Strict Max-Level MEGA Evolution Engine
 // 《暗渊灵契 · 遗迹决斗》 ABYSSAL PACT: RELIC DUEL
 
 import {
   ELEMENTS,
   ELEMENT_CYCLE,
   BERRY_TECH_TYPES,
+  PASSIVE_INFO,
   RELIC_EXCLUSIVES,
   WILD_POOLS,
   LEGENDARIES,
@@ -22,6 +23,7 @@ import {
   spawnTeslaSpray,
   spawnFreezeSnap,
   spawnElementalImpact,
+  spawnMegaBurst,
   stepVfxList,
 } from './vfx.js';
 
@@ -59,28 +61,30 @@ export class GameSimulation {
     this.cb = callbacks;
 
     const paceMap = {
-      slow:       { initPrep: 60, wavePrep: 30 },
-      average:    { initPrep: 40, wavePrep: 25 },
-      fast:       { initPrep: 20, wavePrep: 20 },
-      super_fast: { initPrep: 15, wavePrep: 10 },
+      slow:       { initPrep: 55, wavePrep: 28 },
+      average:    { initPrep: 35, wavePrep: 22 },
+      fast:       { initPrep: 20, wavePrep: 16 },
+      super_fast: { initPrep: 14, wavePrep: 10 },
     };
     const pTiming = paceMap[this.config.pace] || paceMap.average;
-    this.tradeBonusSec = this.config.trade ? 5 : 0;
+    this.tradeBonusSec = this.config.trade ? 4 : 0;
     this.initPrepSec = pTiming.initPrep;
     this.wavePrepSec = pTiming.wavePrep + this.tradeBonusSec;
 
+    // PC-paced opening economy: cheap Lv.1 wilds (16~24G) let you sweep the whole wild pen on Wave 1
+    // AND immediately evolve a Fire Spirit / Carry to Stage 2 to awaken its map-burning passive!
     if (this.config.mode === 'fast_duel') {
       this.startGold = 2500;
       this.startWilds = 25;
       this.incomeCapWave = 25;
-      this.interestPct = 2;
+      this.interestPct = 3;
     } else if (this.config.mode === 'duel') {
-      this.startGold = 400;
+      this.startGold = 650;
       this.startWilds = 15;
       this.incomeCapWave = 50;
       this.interestPct = 5;
     } else {
-      this.startGold = 600;
+      this.startGold = 850;
       this.startWilds = 25;
       this.incomeCapWave = 50;
       this.interestPct = 10;
@@ -94,11 +98,13 @@ export class GameSimulation {
     this.totalInterestEarned = 0;
     this.totalCaught = 0;
     this.totalTrades = 0;
-    this.relicsFound = 0; // Relic orbs found
+    this.totalMegas = 0;
+    this.relicsFound = 0;
     this.goldReserve = 0;
+    this._hudDirtyTimer = 0;
 
     this.tradeOffers = [];
-    this.relicOrb = null; // Hidden Relic Soul Orb in Plaza/Lanes
+    this.relicOrb = null;
     this.aiRelicTimer = 0;
 
     this.players = [];
@@ -115,8 +121,8 @@ export class GameSimulation {
 
     this._broadcast(
       this.config.mode === 'fast_duel'
-        ? `极速决斗开局！初始 2,500 金 · 野生区已刷新 25 只灵兽（含太古神兽）· ${this.initPrepSec}秒后开波！`
-        : `战局开启！${this.initPrepSec}秒后第 1 波来袭！点选灵兽可查看站位与专属能力`
+        ? `🔥 极速开局！野生灵兽仅 16~24G 可【一键全抓】，把烈焰火精灵升至2阶即可觉醒全场灼烧被动！`
+        : `🔥 战局开启！低价野生园已刷新，升阶觉醒强力被动，升至 Lv.100 满级解锁【MEGA超级进化】！`
     );
   }
 
@@ -149,6 +155,8 @@ export class GameSimulation {
       vfx: [],
       floatTexts: [],
       pendingRelicUnits: [],
+      waveBountyEarned: 0,
+      waveStats: new Map(), // name -> { dmg, kills }
     };
     this._spawnWildsForPlayer(p, this.startWilds, idx === 0);
     return p;
@@ -173,8 +181,7 @@ export class GameSimulation {
   }
 
   _pickWildIdForFinder(finderType) {
-    // 7% chance to roll a Mythic Sovereign matching the finder element (or random)
-    if (Math.random() < 0.07 && LEGENDARIES.length > 0) {
+    if (Math.random() < 0.075 && LEGENDARIES.length > 0) {
       const matching = finderType === 'random'
         ? LEGENDARIES
         : LEGENDARIES.filter(l => UNITS[l.id]?.atk === finderType);
@@ -190,9 +197,9 @@ export class GameSimulation {
 
   _spawnWildsForPlayer(p, count, seedShowcase = false) {
     const maxWilds = 36;
-    // On human opening, guarantee showcase roles (Magnet Coil AoE, Frost Phoenix / Frost Golem counter-freeze, Flame Breath, Healer, Bomb) so Wave 1 is immediately rich & understandable!
+    // Guarantee the classic Fire Spirit (烈焰火精灵) + Cinder Fox + MagCoil + Frost Phoenix + Tanks/Healer on Wave 1!
     const guaranteed = seedShowcase
-      ? ['mag_coil_1', 'frost_phoenix_1', 'frost_golem_1', 'ember_hound_1', 'bloom_spirit_1', 'volt_orb_1']
+      ? ['ash_imp_1', 'cinder_fox_1', 'mag_coil_1', 'frost_phoenix_1', 'frost_golem_1', 'ember_hound_1', 'bloom_spirit_1', 'volt_orb_1']
       : [];
 
     for (let i = 0; i < count; i++) {
@@ -206,19 +213,27 @@ export class GameSimulation {
       let wy = rand(ZONES.wildTop + 26, ZONES.wildBottom - 16);
       for (let attempt = 0; attempt < 12; attempt++) {
         const nearTotem = ZONES.totems.some(t => Math.hypot(wx - t.x, wy - t.y) < 58);
-        const nearOther = p.wilds.some(w => Math.hypot(wx - w.x, wy - w.y) < 46);
+        const nearOther = p.wilds.some(w => Math.hypot(wx - w.x, wy - w.y) < 42);
         if (!nearTotem && !nearOther) break;
         wx = rand(ZONES.wallLeft + 34, ZONES.wallRight - 34);
         wy = rand(ZONES.wildTop + 26, ZONES.wildBottom - 16);
       }
+      const startAng = Math.random() * Math.PI * 2;
+      const startSpd = rand(14, 28);
       p.wilds.push({
         uid: uid(),
         typeId,
         x: wx,
         y: wy,
-        vx: 0,
-        vy: 0,
-        wanderTimer: rand(0.8, 3.5),
+        vx: Math.cos(startAng) * startSpd,
+        vy: Math.sin(startAng) * startSpd,
+        wanderTimer: rand(0.9, 2.8),
+        idleHopTimer: rand(1.0, 3.5),
+        hopBurst: 0,
+        tapBounce: 0,
+        walkPhase: Math.random() * 6.28,
+        isMoving: true,
+        facing: Math.cos(startAng) >= 0 ? 1 : -1,
         hp: def.hp,
         maxHp: def.hp,
         animSeed: Math.random() * 10,
@@ -262,11 +277,121 @@ export class GameSimulation {
 
   // ==================== HUMAN PLAYER ACTIONS ====================
 
+  pokeWild(wildUid) {
+    const w = this.human.wilds.find(x => x.uid === wildUid);
+    if (w) w.tapBounce = 0.36;
+  }
+
   setFinderType(slotIdx, elKey) {
     if (slotIdx !== 0 && slotIdx !== 1) return;
     this.human.finders[slotIdx] = elKey;
     sfx.click();
     if (this.cb.onHudDirty) this.cb.onHudDirty();
+  }
+
+  // Compute how many wilds can be swept in one tap with current gold
+  getCatchAllSummary() {
+    const p = this.human;
+    let budget = p.gold;
+    let usedLegend = p.hasLegendary;
+    let count = 0;
+    let totalCost = 0;
+
+    // Sort normal/cheap wilds first, then semi-mythics, then at most 1 mythic sovereign
+    const ordered = [...p.wilds].sort((a, b) => {
+      const da = UNITS[a.typeId], db = UNITS[b.typeId];
+      const rankA = da.legendary ? 2 : (da.semiLegendary ? 1 : 0);
+      const rankB = db.legendary ? 2 : (db.semiLegendary ? 1 : 0);
+      if (rankA !== rankB) return rankA - rankB;
+      return da.catchCost - db.catchCost;
+    });
+
+    for (const w of ordered) {
+      const d = UNITS[w.typeId];
+      if (!d) continue;
+      if (d.legendary && usedLegend) continue;
+      if (budget < d.catchCost) continue;
+      budget -= d.catchCost;
+      totalCost += d.catchCost;
+      count++;
+      if (d.legendary) usedLegend = true;
+    }
+    return { count, totalCost };
+  }
+
+  catchAllWilds() {
+    const p = this.human;
+    if (p.wilds.length === 0) return { caught: 0, escaped: 0, spent: 0 };
+
+    const ordered = [...p.wilds].sort((a, b) => {
+      const da = UNITS[a.typeId], db = UNITS[b.typeId];
+      const rankA = da.legendary ? 2 : (da.semiLegendary ? 1 : 0);
+      const rankB = db.legendary ? 2 : (db.semiLegendary ? 1 : 0);
+      if (rankA !== rankB) return rankA - rankB;
+      return da.catchCost - db.catchCost;
+    });
+
+    let caught = 0;
+    let escaped = 0;
+    let spent = 0;
+    let caughtLegendName = null;
+
+    for (const w of ordered) {
+      const idx = p.wilds.findIndex(x => x.uid === w.uid);
+      if (idx < 0) continue;
+      const def = UNITS[w.typeId];
+      if (!def) continue;
+      if (def.legendary && p.hasLegendary) continue;
+      if (p.gold < def.catchCost) continue;
+
+      const roll = randInt(1, 100);
+      p.wilds.splice(idx, 1);
+
+      if (caught + escaped < 16) {
+        pushVfx(p, {
+          kind: 'orb_throw',
+          x: (ZONES.wallLeft + ZONES.wallRight) * 0.5,
+          y: ZONES.fenceY - 6,
+          x2: w.x,
+          y2: w.y,
+          life: 0.24 + (caught % 5) * 0.03,
+          maxLife: 0.24 + (caught % 5) * 0.03,
+        });
+      }
+
+      if (roll <= def.catchRate) {
+        p.gold -= def.catchCost;
+        spent += def.catchCost;
+        if (def.legendary) {
+          p.hasLegendary = true;
+          caughtLegendName = def.name;
+        }
+        const unit = this._addOwnedUnit(p, w.typeId, def.catchCost);
+        this.totalCaught++;
+        caught++;
+        if (caught <= 12 || def.legendary) {
+          pushVfx(p, { kind: 'ring', x: unit.x, y: unit.y, r: def.legendary ? 54 : 34, color: def.legendary ? '#e0aaff' : '#52d68a', life: 0.42, maxLife: 0.42, lineWidth: 2.6 });
+          pushVfx(p, { kind: 'pillar', x: unit.x, y: unit.y, color: def.legendary ? '#e0aaff' : '#52d68a', life: 0.45, maxLife: 0.45, width: 24 });
+        }
+      } else {
+        escaped++;
+        pushVfx(p, { kind: 'ring', x: w.x, y: w.y, r: 28, color: '#ff6b6b', life: 0.3, maxLife: 0.3, lineWidth: 2 });
+      }
+    }
+
+    if (caught > 0) {
+      sfx.catchOk();
+      if (this.phase === 'prep') this._tidyFormationQuiet(p);
+      if (caughtLegendName && this.cb.onShake) this.cb.onShake(7);
+      this._broadcast(
+        `⚡ 一键全抓！成功契约 ${caught} 只灵兽（花费 ${spent}G）${escaped > 0 ? ` · ${escaped}只稀有逃脱` : ''}${caughtLegendName ? ` · ★含神兽【${caughtLegendName}】` : ''}！`
+      );
+    } else {
+      sfx.catchFail();
+      this._broadcast('当前金币不足或无可契约灵兽');
+    }
+    if (this.cb.onHudDirty) this.cb.onHudDirty();
+    return { caught, escaped, spent };
   }
 
   catchWild(wildUid) {
@@ -341,19 +466,16 @@ export class GameSimulation {
 
   _addOwnedUnit(p, typeId, investedGold) {
     const def = UNITS[typeId];
-    // Smart default row placement using each unit's explicit tactical row ('front' | 'mid' | 'back')!
-    // Enemies enter from bottom (y ~ 610) pushing UP toward fence (y = 380):
-    // Front = 515..562, Mid = 460..504, Back = 406..448
     const pickY = () => {
-      if (def.row === 'front') return rand(516, 564);
+      if (def.row === 'front') return rand(516, 566);
       if (def.row === 'back')  return rand(406, 446);
       return rand(460, 504);
     };
-    let ux = rand(ZONES.battleLeft + 48, ZONES.battleRight - 48);
+    let ux = rand(ZONES.battleLeft + 44, ZONES.battleRight - 44);
     let uy = pickY();
     for (let attempt = 0; attempt < 12; attempt++) {
-      if (!p.owned.some(o => Math.hypot(o.x - ux, o.y - uy) < 46)) break;
-      ux = rand(ZONES.battleLeft + 48, ZONES.battleRight - 48);
+      if (!p.owned.some(o => Math.hypot(o.x - ux, o.y - uy) < 42)) break;
+      ux = rand(ZONES.battleLeft + 44, ZONES.battleRight - 44);
       uy = pickY();
     }
     const maxHp = this._calcMaxHp(p, def);
@@ -366,12 +488,18 @@ export class GameSimulation {
       maxHp,
       invested: investedGold ?? def.cost,
       animSeed: Math.random() * 10,
+      walkPhase: Math.random() * 6.28,
+      idleHopTimer: rand(1.5, 4.5),
+      hopBurst: 0,
+      justEvolvedTimer: 0.45,
+      facing: Math.random() < 0.5 ? 1 : -1,
       hitFlash: 0,
     };
     p.owned.push(u);
     return u;
   }
 
+  // Normal evolution step (strictly up to Lv.100 MAX — Mega Evolution uses megaEvolveOwned!)
   evolveOwned(unitUid, nextTypeId, silent = false) {
     const p = this.human;
     const u = p.owned.find(o => o.uid === unitUid);
@@ -379,7 +507,7 @@ export class GameSimulation {
     const curDef = UNITS[u.typeId];
     if (!curDef || !curDef.next.includes(nextTypeId)) return false;
     const nextDef = UNITS[nextTypeId];
-    if (!nextDef) return false;
+    if (!nextDef || nextDef.isMega) return false;
     if (p.gold < nextDef.cost) {
       if (!silent) {
         sfx.catchFail();
@@ -387,18 +515,87 @@ export class GameSimulation {
       }
       return false;
     }
+
+    const awakenedPassive = curDef.passiveTier === 0 && nextDef.passiveTier >= 1;
     p.gold -= nextDef.cost;
     u.invested += nextDef.cost;
     u.typeId = nextTypeId;
     u.maxHp = this._calcMaxHp(p, nextDef);
     u.hp = u.maxHp;
+    u.justEvolvedTimer = 0.85;
+
     if (!silent) sfx.evolve();
-    pushVfx(p, { kind: 'pillar', x: u.x, y: u.y, color: '#ffd98a', life: 0.58, maxLife: 0.58 });
-    pushVfx(p, { kind: 'ring', x: u.x, y: u.y, r: 54, color: '#ffd98a', life: 0.52, maxLife: 0.52, lineWidth: 3 });
-    this._spawnSparks(p, u.x, u.y - 10, '#ffe082', 8);
-    this._addFloat(p, u.x, u.y - 24, `✦ 晋升 ${nextDef.name} Lv.${nextDef.lvl}!`, '#ffe082', true);
+    pushVfx(p, { kind: 'pillar', x: u.x, y: u.y, color: nextDef.isMaxNormal ? '#ff9f43' : '#ffd98a', life: 0.58, maxLife: 0.58 });
+    pushVfx(p, { kind: 'ring', x: u.x, y: u.y, r: 58, color: nextDef.isMaxNormal ? '#ff9f43' : '#ffd98a', life: 0.52, maxLife: 0.52, lineWidth: 3 });
+    this._spawnSparks(p, u.x, u.y - 10, '#ffe082', 10);
+
+    if (awakenedPassive) {
+      this._addFloat(p, u.x, u.y - 28, `${nextDef.passiveIcon} 觉醒被动：${nextDef.passiveName}!`, '#ff9f43', true);
+      if (!silent) {
+        this._broadcast(`${nextDef.passiveIcon} 【${nextDef.name} Lv.${nextDef.lvl}】被动觉醒【${nextDef.passiveName}】— ${nextDef.passiveShort}！`);
+      }
+    } else if (nextDef.isMaxNormal) {
+      const megaDef = nextDef.megaId ? UNITS[nextDef.megaId] : null;
+      this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级！解锁超级进化!`, '#ffe082', true);
+      if (!silent && megaDef) {
+        this._broadcast(`★ 【${nextDef.name}】已升满至 Lv.100！解锁【MEGA超级进化】→ ${megaDef.name}（${megaDef.cost}G）！`);
+      }
+    } else {
+      this._addFloat(p, u.x, u.y - 24, `✦ 晋升 ${nextDef.name} Lv.${nextDef.lvl}!`, '#ffe082', true);
+    }
+
     if (!silent && this.cb.onHudDirty) this.cb.onHudDirty();
     return true;
+  }
+
+  // STRICTLY MAX-GATED MEGA EVOLUTION!
+  // You MUST max the corresponding creature to Lv.100 (isMaxNormal === true) before Mega Evolving!
+  megaEvolveOwned(unitUid) {
+    const p = this.human;
+    const u = p.owned.find(o => o.uid === unitUid);
+    if (!u) return { ok: false, reason: '未找到该灵兽' };
+    if (this.phase === 'battle') {
+      sfx.catchFail();
+      return { ok: false, reason: '交战中无法进行超级进化' };
+    }
+    const curDef = UNITS[u.typeId];
+    if (!curDef) return { ok: false, reason: '数据异常' };
+    if (curDef.isMega) {
+      return { ok: false, reason: '已完成 MEGA 超级进化' };
+    }
+    if (!curDef.isMaxNormal || !curDef.megaId) {
+      const maxDef = UNITS[curDef.familyMaxId];
+      const megaPreview = curDef.familyMegaId ? UNITS[curDef.familyMegaId] : null;
+      sfx.catchFail();
+      this._addFloat(p, u.x, u.y - 22, '🔒 需先升满 Lv.100!', '#ff8585', true);
+      const msg = `🔒 超级进化锁定：必须先将【${curDef.name}】升满至【${maxDef ? maxDef.name : '满级'} Lv.100】，才能超级进化为【${megaPreview ? megaPreview.name : 'MEGA形态'}】！`;
+      this._broadcast(msg);
+      return { ok: false, reason: msg };
+    }
+
+    const megaDef = UNITS[curDef.megaId];
+    if (!megaDef) return { ok: false, reason: '无超级进化形态' };
+    if (p.gold < megaDef.cost) {
+      sfx.catchFail();
+      this._addFloat(p, u.x, u.y - 20, `超进需 ${megaDef.cost}G!`, '#ffd166', true);
+      return { ok: false, reason: `金币不足（需要 ${megaDef.cost}G）` };
+    }
+
+    p.gold -= megaDef.cost;
+    u.invested += megaDef.cost;
+    u.typeId = megaDef.id;
+    u.maxHp = this._calcMaxHp(p, megaDef);
+    u.hp = u.maxHp;
+    u.justEvolvedTimer = 1.35;
+    this.totalMegas++;
+
+    sfx.megaEvolve();
+    spawnMegaBurst(p, u.x, u.y);
+    if (this.cb.onShake) this.cb.onShake(11);
+    this._addFloat(p, u.x, u.y - 34, `🌟 超级进化 ${megaDef.name}!`, '#ffea75', true);
+    this._broadcast(`🌟 超级进化降临！【${curDef.name}】突破极限超进为【${megaDef.name} Lv.120】· ${megaDef.passiveIcon}超·${megaDef.passiveName}！！`);
+    if (this.cb.onHudDirty) this.cb.onHudDirty();
+    return { ok: true, unit: u, megaDef };
   }
 
   evolveOwnedMax(unitUid, respectReserve = false) {
@@ -407,16 +604,21 @@ export class GameSimulation {
     if (!u || this.phase === 'battle') return 0;
     const floor = respectReserve ? this.goldReserve : 0;
     let steps = 0;
-    while (steps < 12) {
+    while (steps < 10) {
       const d = UNITS[u.typeId];
       const nid = d?.next?.[0];
       const nd = nid ? UNITS[nid] : null;
-      if (!nd || p.gold - nd.cost < floor) break;
+      if (!nd || nd.isMega || p.gold - nd.cost < floor) break;
       if (!this.evolveOwned(u.uid, nid, true)) break;
       steps++;
     }
     if (steps > 0) {
       sfx.evolve();
+      const finalDef = UNITS[u.typeId];
+      if (finalDef?.isMaxNormal && finalDef.megaId) {
+        const md = UNITS[finalDef.megaId];
+        this._broadcast(`★ 【${finalDef.name}】已直冲 Lv.100 满级！现在可点击【🌟 超级进化 (${md.cost}G)】觉醒 MEGA 形态！`);
+      }
       if (this.cb.onHudDirty) this.cb.onHudDirty();
     } else {
       sfx.catchFail();
@@ -436,7 +638,7 @@ export class GameSimulation {
     if (count > 0) {
       sfx.evolve();
       const nd = UNITS[nextTypeId];
-      this._broadcast(`✦ 批量进阶：${count} 只灵兽晋升为【${nd.name} Lv.${nd.lvl}】！`);
+      this._broadcast(`✦ 批量进阶：${count} 只灵兽晋升为【${nd.name} Lv.${nd.lvl}】${nd.passiveTier === 1 ? `（觉醒 ${nd.passiveIcon}${nd.passiveName}！）` : ''}！`);
       if (this.cb.onHudDirty) this.cb.onHudDirty();
     } else {
       sfx.catchFail();
@@ -459,8 +661,8 @@ export class GameSimulation {
           const d = UNITS[u.typeId];
           const nid = d?.next?.[0];
           const nd = nid ? UNITS[nid] : null;
-          if (!nd || p.gold - nd.cost < floor) return null;
-          const carryScore = (d.legendary ? 10000 : 0) + d.lvl * 50 + d.dps;
+          if (!nd || nd.isMega || p.gold - nd.cost < floor) return null;
+          const carryScore = (d.legendary ? 10000 : 0) + (d.passiveId === 'global_burn' ? 800 : 0) + d.lvl * 50 + d.dps;
           return { u, nid, cost: nd.cost, carryScore };
         })
         .filter(Boolean);
@@ -477,23 +679,24 @@ export class GameSimulation {
     if (upgraded > 0) {
       sfx.evolve();
       const label = strategy === 'carry' ? '优先主C' : '均升最弱';
-      this._broadcast(`✦ 【${label}】一键强化完成：连续进阶 ${upgraded} 次！${floor > 0 ? `（已保留 ${floor}G 利息底线）` : ''}`);
+      const megaReadyCount = p.owned.filter(u => {
+        const d = UNITS[u.typeId];
+        return d?.isMaxNormal && d.megaId && p.gold >= UNITS[d.megaId].cost;
+      }).length;
+      this._broadcast(
+        `✦ 【${label}】连升 ${upgraded} 次！${megaReadyCount > 0 ? ` 🌟 已有 ${megaReadyCount} 只满级灵兽可超级进化！` : ''}`
+      );
       if (this.cb.onHudDirty) this.cb.onHudDirty();
     } else {
       sfx.catchFail();
-      this._broadcast(floor > 0 ? `当前扣除 ${floor}G 利息底线后无足够金币升级` : '当前金币不足以进阶任何灵兽');
+      this._broadcast(floor > 0 ? `扣除 ${floor}G 留息后暂无可升级灵兽` : '当前金币不足以进阶（已满级请点击🌟超级进化）');
     }
     return upgraded;
   }
 
-  // Smart 3-Row Formation Auto-Arrange driven directly by each creature's explicit role ('front' / 'mid' / 'back')!
-  autoArrangeFormation() {
-    if (this.phase === 'battle') return;
-    const p = this.human;
+  _tidyFormationQuiet(p) {
     if (p.owned.length === 0) return;
-    const front = [];
-    const mid = [];
-    const back = [];
+    const front = [], mid = [], back = [];
     for (const u of p.owned) {
       const d = UNITS[u.typeId];
       if (!d) continue;
@@ -508,16 +711,16 @@ export class GameSimulation {
 
     const placeBand = (arr, yStart, yEnd) => {
       if (arr.length === 0) return;
-      const perRow = Math.min(10, Math.max(4, Math.ceil(Math.sqrt(arr.length * 2.4))));
+      const perRow = Math.min(11, Math.max(4, Math.ceil(Math.sqrt(arr.length * 2.5))));
       const rows = Math.ceil(arr.length / perRow);
-      const spanX = ZONES.battleRight - ZONES.battleLeft - 88;
+      const spanX = ZONES.battleRight - ZONES.battleLeft - 82;
       for (let i = 0; i < arr.length; i++) {
         const r = Math.floor(i / perRow);
         const c = i % perRow;
         const rowCount = Math.min(perRow, arr.length - r * perRow);
         const fracX = rowCount === 1 ? 0.5 : c / (rowCount - 1);
         const fracY = rows === 1 ? 0.5 : r / (rows - 1);
-        arr[i].x = ZONES.battleLeft + 44 + fracX * spanX;
+        arr[i].x = ZONES.battleLeft + 41 + fracX * spanX;
         arr[i].y = yStart + fracY * (yEnd - yStart);
       }
     };
@@ -525,12 +728,19 @@ export class GameSimulation {
     placeBand(front, 518, 566);
     placeBand(mid, 462, 502);
     placeBand(back, 408, 446);
+    return { front: front.length, mid: mid.length, back: back.length };
+  }
 
+  autoArrangeFormation() {
+    if (this.phase === 'battle') return;
+    const p = this.human;
+    if (p.owned.length === 0) return;
+    const counts = this._tidyFormationQuiet(p);
     sfx.click();
     for (const u of p.owned) {
       pushVfx(p, { kind: 'ring', x: u.x, y: u.y, r: 24, color: '#72efdd', life: 0.28, maxLife: 0.28, lineWidth: 1.6 });
     }
-    this._broadcast(`⚔ 智能三排布阵：前排扛伤/反冻 ${front.length} · 中排群攻/刺客 ${mid.length} · 后排输出/治疗 ${back.length}`);
+    this._broadcast(`⚔ 智能三排布阵：前排 ${counts.front} · 中排 ${counts.mid} · 后排 ${counts.back}`);
     if (this.cb.onHudDirty) this.cb.onHudDirty();
   }
 
@@ -538,7 +748,7 @@ export class GameSimulation {
     if (this.config.mode === 'survival') {
       const id = SURVIVAL_WAVES[Math.min(SURVIVAL_WAVES.length - 1, this.wave - 1)] || 'ember_hound_1';
       const d = UNITS[id];
-      return d ? [{ el: d.def, count: 10 }] : [];
+      return d ? [{ el: d.def, count: Math.min(34, 12 + Math.floor(this.wave * 1.3)) }] : [];
     }
     const leftP = this.players[this.getLeftNeighborIdx(0)];
     if (!leftP || leftP.idx === 0) return [];
@@ -597,11 +807,11 @@ export class GameSimulation {
 
   hireHarvester() {
     const p = this.human;
-    if (p.harvesters >= 6 || p.gold < 500) {
+    if (p.harvesters >= 6 || p.gold < 400) {
       sfx.catchFail();
       return false;
     }
-    p.gold -= 500;
+    p.gold -= 400;
     p.harvesters++;
     sfx.catchOk();
     this._addFloat(p, 900, 140 + (p.harvesters - 1) * 70, '采果工就位!', '#8ff5bd', true);
@@ -647,11 +857,12 @@ export class GameSimulation {
       return false;
     }
     const targetDef = UNITS[offer.getId];
-    if (!targetDef) return false;
+    if (!targetDef || targetDef.isMega) return false;
     match.typeId = offer.getId;
     match.invested = Math.max(match.invested, targetDef.cost);
     match.maxHp = this._calcMaxHp(p, targetDef);
     match.hp = match.maxHp;
+    match.justEvolvedTimer = 0.85;
     this.totalTrades++;
     sfx.evolve();
     pushVfx(p, { kind: 'ring', x: match.x, y: match.y, r: 58, color: '#e0aaff', life: 0.6, maxLife: 0.6 });
@@ -670,10 +881,10 @@ export class GameSimulation {
     const p = this.human;
     const r = randInt(1, 100);
     let rewardUnitId = null;
-    if (r <= 6) rewardUnitId = RELIC_EXCLUSIVES[2];       // 星界魔神!
-    else if (r <= 14) rewardUnitId = RELIC_EXCLUSIVES[0]; // 蚀骨魔花
-    else if (r <= 22) rewardUnitId = RELIC_EXCLUSIVES[1]; // 裂核晶偶
-    else if (r <= 66) {
+    if (r <= 8) rewardUnitId = RELIC_EXCLUSIVES[2];       // 星界魔神!
+    else if (r <= 18) rewardUnitId = RELIC_EXCLUSIVES[0]; // 蚀骨魔花
+    else if (r <= 28) rewardUnitId = RELIC_EXCLUSIVES[1]; // 裂核晶偶
+    else if (r <= 68) {
       const el = ELEMENT_CYCLE[randInt(0, 6)];
       rewardUnitId = pickWeighted(WILD_POOLS[el]);
     }
@@ -682,16 +893,16 @@ export class GameSimulation {
       const def = UNITS[rewardUnitId];
       if (this.phase === 'battle') {
         p.pendingRelicUnits.push(rewardUnitId);
-        this._broadcast(`🔮 你抢先夺得了秘境魂匣！开出【${def.name}】（本波结束后自动入列）！`);
+        this._broadcast(`🔮 夺得秘境魂匣！开出【${def.name}】（本波结束后入列）！`);
       } else {
         const u = this._addOwnedUnit(p, rewardUnitId, def.catchCost);
         this._addFloat(p, u.x, u.y - 20, `魂匣开出 ${def.name}!`, '#ffd98a', true);
-        this._broadcast(`🔮 你抢先夺得了秘境魂匣！直接获得【${def.name}】· ${def.skillName}！`);
+        this._broadcast(`🔮 夺得秘境魂匣！直接获得【${def.name}】· ${def.skillName}！`);
       }
     } else {
-      const goldGain = Math.max(80, randInt(1, 12 * this.wave) + 180);
+      const goldGain = Math.max(120, randInt(1, 18 * this.wave) + 220);
       p.gold += goldGain;
-      this._broadcast(`🔮 你抢先夺得了秘境魂匣！获得 ${goldGain} 额外金币！`);
+      this._broadcast(`🔮 夺得秘境魂匣！获得 ${goldGain} 额外金币！`);
     }
     if (this.cb.onHudDirty) this.cb.onHudDirty();
     return true;
@@ -699,6 +910,12 @@ export class GameSimulation {
 
   skipPrep() {
     if (this.phase === 'prep') {
+      if (this.timer > 3 && this.human.owned.length > 0) {
+        const bonus = Math.min(120, Math.round(this.timer * 2.5));
+        this.human.gold += bonus;
+        this._addFloat(this.human, (ZONES.battleLeft + ZONES.battleRight) * 0.5, ZONES.battleTop + 26, `⚡ 提前开波 +${bonus}G`, '#ffe082', true);
+        sfx.coin();
+      }
       this.timer = 0.05;
     }
   }
@@ -706,7 +923,7 @@ export class GameSimulation {
   // ==================== STAT CALCULATIONS ====================
 
   _calcMaxHp(p, def) {
-    const bonus = (p.tech[def.def]?.hp || 0) * 0.05;
+    const bonus = (p.tech[def.def]?.hp || 0) * 0.06;
     return Math.round(def.hp * (1 + bonus));
   }
 
@@ -716,16 +933,16 @@ export class GameSimulation {
 
   _calcMoveSpeed(p, def) {
     const raw = def.speed + (p.tech[def.atk]?.mspd || 0) * 35;
-    return Math.max(32, Math.min(132, raw * 0.25));
+    return Math.max(36, Math.min(142, raw * 0.27));
   }
 
   _calcAttackRange(def) {
-    return Math.max(34, Math.min(208, def.range * 0.34));
+    return Math.max(34, Math.min(212, def.range * 0.34));
   }
 
-  _calcAttackCooldown(p, def, auraBonus, berserkBonus = 0) {
-    const techBonus = (p.tech[def.atk]?.aspd || 0) * 0.06;
-    return Math.max(0.22, def.cd / (1 + techBonus + auraBonus + berserkBonus));
+  _calcAttackCooldown(p, def, auraBonus, berserkBonus = 0, frenzyBonus = 0) {
+    const techBonus = (p.tech[def.atk]?.aspd || 0) * 0.07;
+    return Math.max(0.20, def.cd / (1 + techBonus + auraBonus + berserkBonus + frenzyBonus));
   }
 
   // ==================== MAIN SIMULATION TICK ====================
@@ -741,41 +958,82 @@ export class GameSimulation {
         p.harvesterTick += dt;
         if (p.harvesterTick >= 3.0) {
           p.harvesterTick -= 3.0;
-          p.berry += p.harvesters * 35;
+          p.berry += p.harvesters * 40;
           if (p.isHuman && this.cb.onHudDirty) this.cb.onHudDirty();
         }
       }
 
-      // Gentle wild roaming with clean separation
+      // Lively, expressive wild creature roaming (walking, hopping, turning, looking around!)
       for (const w of p.wilds) {
+        if (w.tapBounce > 0) w.tapBounce = Math.max(0, w.tapBounce - dt);
+        if (w.hopBurst > 0) w.hopBurst = Math.max(0, w.hopBurst - dt);
         w.wanderTimer -= dt;
         if (w.wanderTimer <= 0) {
-          w.wanderTimer = rand(1.6, 4.0);
-          const ang = Math.random() * Math.PI * 2;
-          const spd = Math.random() < 0.5 ? 0 : rand(8, 18);
-          w.vx = Math.cos(ang) * spd;
-          w.vy = Math.sin(ang) * spd;
+          w.wanderTimer = rand(1.1, 3.0);
+          if (Math.random() < 0.3) {
+            w.vx = 0;
+            w.vy = 0;
+            // Occasional idle look-around turn
+            if (Math.random() < 0.5) w.facing = (w.facing || 1) * -1;
+          } else {
+            const ang = Math.random() * Math.PI * 2;
+            const spd = rand(18, 36);
+            w.vx = Math.cos(ang) * spd;
+            w.vy = Math.sin(ang) * spd;
+          }
         }
+        // Occasional playful idle hop even while resting!
+        w.idleHopTimer = (w.idleHopTimer ?? 2) - dt;
+        if (w.idleHopTimer <= 0) {
+          w.idleHopTimer = rand(2.0, 5.0);
+          w.hopBurst = 0.38;
+        }
+
         let svx = w.vx, svy = w.vy;
         for (const o of p.wilds) {
           if (o === w) continue;
           const dx = w.x - o.x, dy = w.y - o.y;
           const d = Math.hypot(dx, dy);
-          if (d > 0.1 && d < 48) {
-            svx += (dx / d) * 30;
-            svy += (dy / d) * 30;
+          if (d > 0.1 && d < 44) {
+            svx += (dx / d) * 34;
+            svy += (dy / d) * 34;
           }
         }
         for (const t of ZONES.totems) {
           const dx = w.x - t.x, dy = w.y - t.y;
           const d = Math.hypot(dx, dy);
-          if (d > 0.1 && d < 52) {
-            svx += (dx / d) * 40;
-            svy += (dy / d) * 40;
+          if (d > 0.1 && d < 50) {
+            svx += (dx / d) * 44;
+            svy += (dy / d) * 44;
           }
         }
-        w.x = Math.max(ZONES.wallLeft + 28, Math.min(ZONES.wallRight - 28, w.x + svx * dt));
-        w.y = Math.max(ZONES.wildTop + 22, Math.min(ZONES.wildBottom - 16, w.y + svy * dt));
+
+        const speedMag = Math.hypot(svx, svy);
+        w.isMoving = speedMag > 6;
+        if (Math.abs(svx) > 4) w.facing = svx >= 0 ? 1 : -1;
+        if (w.isMoving) {
+          w.walkPhase = (w.walkPhase || 0) + dt * (5.5 + speedMag * 0.18);
+        }
+
+        const nx = w.x + svx * dt;
+        const ny = w.y + svy * dt;
+        if (nx <= ZONES.wallLeft + 28 || nx >= ZONES.wallRight - 28) w.vx *= -1;
+        if (ny <= ZONES.wildTop + 22 || ny >= ZONES.wildBottom - 16) w.vy *= -1;
+        w.x = Math.max(ZONES.wallLeft + 28, Math.min(ZONES.wallRight - 28, nx));
+        w.y = Math.max(ZONES.wildTop + 22, Math.min(ZONES.wildBottom - 16, ny));
+      }
+
+      // Lively prep-phase idle motions on owned units (ready hops, evolution celebration!)
+      if (this.phase === 'prep') {
+        for (const u of p.owned) {
+          if (u.justEvolvedTimer > 0) u.justEvolvedTimer = Math.max(0, u.justEvolvedTimer - dt);
+          if (u.hopBurst > 0) u.hopBurst = Math.max(0, u.hopBurst - dt);
+          u.idleHopTimer = (u.idleHopTimer ?? rand(2, 5)) - dt;
+          if (u.idleHopTimer <= 0) {
+            u.idleHopTimer = rand(2.4, 5.5);
+            u.hopBurst = 0.36;
+          }
+        }
       }
 
       stepVfxList(p.vfx, dt);
@@ -794,7 +1052,7 @@ export class GameSimulation {
         if (aliveAIs.length > 0) {
           const winner = aliveAIs[randInt(0, aliveAIs.length - 1)];
           this.relicOrb.active = false;
-          winner.gold += 160 + this.wave * 12;
+          winner.gold += 180 + this.wave * 14;
           this._broadcast(`⚡ 【${winner.name}】抢先夺得了本回合秘境魂匣！`);
           if (this.cb.onHudDirty) this.cb.onHudDirty();
         }
@@ -808,6 +1066,11 @@ export class GameSimulation {
       }
     } else if (this.phase === 'battle') {
       this._updateCombat(dt);
+      this._hudDirtyTimer += rawDt;
+      if (this._hudDirtyTimer >= 0.35) {
+        this._hudDirtyTimer = 0;
+        if (this.cb.onHudDirty) this.cb.onHudDirty();
+      }
       const anyEnemiesLeft = this.players.some(p => !p.dead && p.enemies.length > 0);
       if (!anyEnemiesLeft || this.timer <= 0) {
         this._endWaveBattle();
@@ -819,7 +1082,7 @@ export class GameSimulation {
 
   _startWaveBattle() {
     this.phase = 'battle';
-    this.timer = 120;
+    this.timer = 110;
     sfx.waveHorn();
 
     if (this.config.trade && this.autoTrade) {
@@ -836,14 +1099,16 @@ export class GameSimulation {
       p.enemies = [];
       p.projectiles = [];
       p.hazards = [];
+      p.waveBountyEarned = 0;
+      p.waveStats = new Map();
     }
 
     if (this.config.mode === 'survival') {
       const waveIdx = Math.min(SURVIVAL_WAVES.length - 1, this.wave - 1);
       const baseTypeId = SURVIVAL_WAVES[waveIdx] || 'ember_hound_1';
       const baseDef = UNITS[baseTypeId] || UNITS.ember_hound_1;
-      const packCount = Math.min(34, 8 + Math.floor(this.wave * 1.4));
-      const scaleMult = 1 + (this.wave - 1) * 0.32;
+      const packCount = Math.min(34, 12 + Math.floor(this.wave * 1.3));
+      const scaleMult = 1 + (this.wave - 1) * 0.24;
       for (const p of this.players) {
         if (p.dead) continue;
         for (let k = 0; k < packCount; k++) {
@@ -855,11 +1120,11 @@ export class GameSimulation {
           const enemy = this._makeBattleActor(p, fakeSrc, 'enemy');
           enemy.maxHp = Math.round(baseDef.hp * scaleMult);
           enemy.hp = enemy.maxHp;
-          enemy.dmg = Math.round(baseDef.dmg * (1 + (this.wave - 1) * 0.22));
+          enemy.dmg = Math.round(baseDef.dmg * (1 + (this.wave - 1) * 0.18));
           p.enemies.push(enemy);
         }
       }
-      this._broadcast(`⚔ 第 ${this.wave} 波来袭！【${baseDef.name}】大军 ×${packCount} 正从下方进攻！`);
+      this._broadcast(`⚔ 第 ${this.wave} 波来袭！【${baseDef.name} Lv.${baseDef.lvl}】×${packCount} 蜂拥进攻！`);
     } else {
       for (const p of this.players) {
         if (p.dead) continue;
@@ -874,7 +1139,7 @@ export class GameSimulation {
         }
       }
       const leftP = this.players[this.getLeftNeighborIdx(0)];
-      this._broadcast(`⚔ 第 ${this.wave} 波开战！【${leftP.name}】的 ${this.human.enemies.length} 只镜像军团正在进攻你！`);
+      this._broadcast(`⚔ 第 ${this.wave} 波开战！【${leftP.name}】派出 ${this.human.enemies.length} 只镜像军团进攻！`);
     }
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('battle');
@@ -884,7 +1149,9 @@ export class GameSimulation {
   _makeBattleActor(ownerPlayer, src, side) {
     const def = UNITS[src.typeId];
     const maxHp = this._calcMaxHp(ownerPlayer, def);
-    const startShield = def.skillId === 'iron_wall' ? Math.round(maxHp * 0.28) : 0;
+    const startShield = (def.skillId === 'iron_wall' || def.isMega && def.passiveId === 'quake_aftershock')
+      ? Math.round(maxHp * 0.28)
+      : 0;
     return {
       uid: uid(),
       typeId: src.typeId,
@@ -900,23 +1167,32 @@ export class GameSimulation {
       armorShred: 0,
       range: this._calcAttackRange(def),
       speed: this._calcMoveSpeed(ownerPlayer, def),
-      atkTimer: rand(0.05, 0.32),
-      energy: randInt(10, 42),
+      atkTimer: rand(0.05, 0.28),
+      energy: randInt(15, 45),
       maxEnergy: 100,
       school: resolveVisualSchool(def),
       skillId: def.skillId,
-      freezeTimer: 0,        // True solid ice immobilization!
-      freezeImmunity: 0,     // Brief cooldown after thawing so freeze feels fair & dramatic
+      passiveId: def.passiveId,
+      passiveTier: def.passiveTier || 0,
+      passiveTimer: rand(0.35, 0.85), // Quick first passive trigger right after clash begins!
+      passiveFlash: 0,
+      frenzyTimer: 0,
+      poisonStacks: 0,
+      poisonTick: 0.7,
+      lastAttacker: null,
+      freezeTimer: 0,
+      freezeImmunity: 0,
       stunTimer: 0,
       slowTimer: 0,
       burnTimer: 0,
       shockTimer: 0,
       hitFlash: 0,
+      attackSwing: 0,
       lungeX: 0,
       lungeY: 0,
       knockX: 0,
       knockY: 0,
-      walkPhase: Math.random() * 6,
+      walkPhase: Math.random() * 6.28,
       isMoving: false,
       facing: side === 'enemy' ? -1 : 1,
       castAnim: 0,
@@ -924,6 +1200,24 @@ export class GameSimulation {
       animSeed: Math.random() * 10,
       traits: def.traits || [],
     };
+  }
+
+  _recordDamage(lanePlayer, attacker, amount) {
+    if (!lanePlayer.isHuman || !attacker || attacker.side !== 'ally' || amount <= 0) return;
+    const def = UNITS[attacker.typeId];
+    if (!def) return;
+    const cur = lanePlayer.waveStats.get(def.name) || { dmg: 0, kills: 0 };
+    cur.dmg += Math.round(amount);
+    lanePlayer.waveStats.set(def.name, cur);
+  }
+
+  _recordKill(lanePlayer, killer) {
+    if (!lanePlayer.isHuman || !killer || killer.side !== 'ally') return;
+    const def = UNITS[killer.typeId];
+    if (!def) return;
+    const cur = lanePlayer.waveStats.get(def.name) || { dmg: 0, kills: 0 };
+    cur.kills += 1;
+    lanePlayer.waveStats.set(def.name, cur);
   }
 
   _updateCombat(dt) {
@@ -936,15 +1230,22 @@ export class GameSimulation {
         hz.life -= dt;
         hz.tick -= dt;
         if (hz.tick <= 0) {
-          hz.tick = 0.5;
+          hz.tick = 0.48;
           const victims = hz.side === 'ally' ? p.enemies : p.clones;
           for (const v of victims) {
             if (v.hp <= 0) continue;
             if (Math.hypot(v.x - hz.x, v.y - hz.y) <= hz.r) {
               v.hp -= hz.dps;
               v.hitFlash = 0.06;
-              if (hz.kind === 'lava') v.burnTimer = Math.max(v.burnTimer, 1.4);
-              if (hz.kind === 'venom') v.armorShred = Math.min(6, (v.armorShred || 0) + 1);
+              if (hz.source) {
+                v.lastAttacker = hz.source;
+                this._recordDamage(p, hz.source, hz.dps);
+              }
+              if (hz.kind === 'lava') v.burnTimer = Math.max(v.burnTimer, 1.6);
+              if (hz.kind === 'venom') {
+                v.armorShred = Math.min(8, (v.armorShred || 0) + 1);
+                v.poisonStacks = Math.min(5, (v.poisonStacks || 0) + 1);
+              }
             }
           }
         }
@@ -963,7 +1264,7 @@ export class GameSimulation {
           pushVfx(p, { kind: 'ice_shard', x: pr.x, y: pr.y, vx: (Math.random() - 0.5) * 20, vy: 10, rot: Math.random() * 3, r: 3.5, life: 0.22, maxLife: 0.22 });
         }
         const target = pr.target;
-        const hit = target && target.hp > 0 && Math.hypot(pr.x - target.x, pr.y - target.y) <= 20;
+        const hit = target && target.hp > 0 && Math.hypot(pr.x - target.x, pr.y - target.y) <= 22;
         if (hit || pr.life <= 0) {
           if (target && target.hp > 0) {
             this._applyHit(p, pr.attacker, target, pr.aoe, pr.isUlt, pr.powerMult || 1.0);
@@ -972,13 +1273,13 @@ export class GameSimulation {
         }
       }
 
-      // 3. Step both armies
+      // 3. Step both armies (including Awakened Passives!)
       this._stepArmy(p, p.clones, p.enemies, dt, 'ally');
       this._stepArmy(p, p.enemies, p.clones, dt, 'enemy');
 
-      // 4. Cleanup dead units (triggering Revive, Self-Destruct Supernova, Shattering Frozen Death!)
-      this._cleanupDead(p, p.clones, p.enemies);
-      this._cleanupDead(p, p.enemies, p.clones);
+      // 4. Cleanup dead units (Revive, Kill Frenzy, Plague Chain, Ice Shatter, Kill Bounty!)
+      this._cleanupDead(p, p.clones, p.enemies, 'ally');
+      this._cleanupDead(p, p.enemies, p.clones, 'enemy');
     }
   }
 
@@ -987,6 +1288,9 @@ export class GameSimulation {
       if (u.hp <= 0) continue;
       if (u.hitFlash > 0) u.hitFlash -= dt;
       if (u.castAnim > 0) u.castAnim = Math.max(0, u.castAnim - dt);
+      if (u.attackSwing > 0) u.attackSwing = Math.max(0, u.attackSwing - dt * 3.8);
+      if (u.passiveFlash > 0) u.passiveFlash = Math.max(0, u.passiveFlash - dt * 2.2);
+      if (u.frenzyTimer > 0) u.frenzyTimer = Math.max(0, u.frenzyTimer - dt);
       u.lungeX *= Math.pow(0.001, dt);
       u.lungeY *= Math.pow(0.001, dt);
       u.knockX *= Math.pow(0.001, dt);
@@ -995,16 +1299,28 @@ export class GameSimulation {
       if (u.slowTimer > 0) u.slowTimer -= dt;
       if (u.shockTimer > 0) u.shockTimer -= dt;
       if (u.freezeImmunity > 0) u.freezeImmunity -= dt;
+
+      // Burn DoT
       if (u.burnTimer > 0) {
         u.burnTimer -= dt;
-        u.hp -= Math.max(1, u.maxHp * 0.022 * dt);
+        const burnDot = Math.max(2, u.maxHp * 0.03 * dt);
+        u.hp -= burnDot;
       }
 
-      // TRUE SOLID FREEZE IMMOBILIZATION (completely stops movement & attacks until ice shatters!)
+      // Corrosive Poison Stacks DoT
+      if (u.poisonStacks > 0) {
+        u.poisonTick -= dt;
+        if (u.poisonTick <= 0) {
+          u.poisonTick = 0.7;
+          const pDmg = Math.max(4, Math.round(u.maxHp * 0.018 * u.poisonStacks));
+          u.hp -= pDmg;
+          u.hitFlash = Math.max(u.hitFlash, 0.05);
+        }
+      }
+
       if (u.freezeTimer > 0) {
         u.freezeTimer -= dt;
         if (u.freezeTimer <= 0) {
-          // Shatter ice prism on thaw!
           spawnElementalImpact(lanePlayer, u.x, u.y - 4, 'ice', 0.7);
         }
         continue;
@@ -1018,23 +1334,27 @@ export class GameSimulation {
       if (!def) continue;
 
       if (u.traits.includes('regen') && u.hp < u.maxHp) {
-        u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.035 * dt);
+        u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.038 * dt);
+      }
+
+      // === AWAKENED PASSIVE ENGINE (Stage 2+ / Tier 1..3!) ===
+      if (u.passiveTier >= 1) {
+        this._tickAwakenedPassive(lanePlayer, u, myArmy, foes, def, dt);
       }
 
       // Nearby friendly aura_atk boost
       let auraAtk = 0;
       for (const ally of myArmy) {
-        if (ally !== u && ally.hp > 0 && ally.traits.includes('aura_atk') && Math.hypot(ally.x - u.x, ally.y - u.y) < 130) {
-          auraAtk = Math.max(auraAtk, 0.30);
+        if (ally !== u && ally.hp > 0 && ally.traits.includes('aura_atk') && Math.hypot(ally.x - u.x, ally.y - u.y) < 135) {
+          auraAtk = Math.max(auraAtk, ally.passiveTier >= 3 ? 0.5 : 0.32);
         }
       }
 
-      // Berserk bonus for War Bear (faster as HP drops!)
       const berserkBonus = u.skillId === 'berserk_roar'
-        ? Math.max(0, (1 - u.hp / Math.max(1, u.maxHp)) * 0.75)
+        ? Math.max(0, (1 - u.hp / Math.max(1, u.maxHp)) * 0.8)
         : 0;
+      const frenzyBonus = u.frenzyTimer > 0 ? (0.45 + u.passiveTier * 0.15) : 0;
 
-      // Find nearest living foe (or lowest-HP foe for Execute Assassin!)
       let nearest = null;
       let bestDist = Infinity;
       for (const f of foes) {
@@ -1046,14 +1366,15 @@ export class GameSimulation {
         }
       }
 
-      const effSpeed = u.speed * (u.slowTimer > 0 ? 0.52 : 1);
+      const effSpeed = u.speed * (u.slowTimer > 0 ? 0.52 : 1) * (u.frenzyTimer > 0 ? 1.25 : 1);
 
       if (nearest && bestDist <= u.range) {
         if (Math.abs(nearest.x - u.x) > 4) u.facing = nearest.x >= u.x ? 1 : -1;
         u.atkTimer -= dt;
         if (u.atkTimer <= 0) {
           const ownerP = this.players[u.ownerIdx];
-          u.atkTimer = this._calcAttackCooldown(ownerP, def, auraAtk, berserkBonus) * (u.slowTimer > 0 ? 1.42 : 1);
+          u.atkTimer = this._calcAttackCooldown(ownerP, def, auraAtk, berserkBonus, frenzyBonus) * (u.slowTimer > 0 ? 1.42 : 1);
+          u.attackSwing = 1.0;
           const dx = nearest.x - u.x;
           const dy = nearest.y - u.y;
           const dist = Math.max(1, Math.hypot(dx, dy));
@@ -1061,8 +1382,7 @@ export class GameSimulation {
           const school = u.school || 'normal';
           const style = SCHOOL_STYLE[school] || SCHOOL_STYLE.normal;
 
-          // Charge Ultimate Energy
-          u.energy = Math.min(u.maxEnergy, (u.energy || 0) + (def.legendary ? 28 : 24));
+          u.energy = Math.min(u.maxEnergy, (u.energy || 0) + (def.isMega ? 34 : def.legendary ? 28 : 24));
           const triggerUlt = u.energy >= u.maxEnergy;
 
           if (triggerUlt) {
@@ -1078,21 +1398,23 @@ export class GameSimulation {
         const dist = Math.max(1, Math.hypot(dx, dy));
         if (Math.abs(dx) > 4) u.facing = dx >= 0 ? 1 : -1;
         u.isMoving = true;
-        u.walkPhase += dt * (effSpeed * 0.18);
+        u.walkPhase += dt * (effSpeed * 0.20);
         let vx = (dx / dist) * effSpeed;
         let vy = (dy / dist) * effSpeed;
         for (const other of myArmy) {
           if (other === u || other.hp <= 0) continue;
           const sx = u.x - other.x, sy = u.y - other.y;
           const sd = Math.hypot(sx, sy);
-          if (sd > 0.1 && sd < 42) {
-            vx += (sx / sd) * 58;
-            vy += (sy / sd) * 58;
+          if (sd > 0.1 && sd < 40) {
+            vx += (sx / sd) * 56;
+            vy += (sy / sd) * 56;
           }
         }
         u.x = Math.max(ZONES.battleLeft + 24, Math.min(ZONES.battleRight - 24, u.x + vx * dt));
         u.y = Math.max(ZONES.battleTop + 8, Math.min(ZONES.battleBottom - 10, u.y + vy * dt));
       } else if (side === 'enemy') {
+        u.isMoving = true;
+        u.walkPhase += dt * (effSpeed * 0.22);
         u.y -= effSpeed * 1.15 * dt;
         if (u.y <= ZONES.battleTop + 8) {
           u.hp = -9999;
@@ -1108,115 +1430,318 @@ export class GameSimulation {
     }
   }
 
-  // Every creature family executes its OWN signature visual & gameplay basic attack!
-  _performBasicSkillAttack(lanePlayer, u, nearest, myArmy, foes, nx, ny, dist, school, style, def) {
-    const sk = u.skillId;
-    u.castAnim = 0.22;
+  // ==================== AWAKENED PASSIVE SYSTEM (PC POWER FANTASY!) ====================
+  _tickAwakenedPassive(lanePlayer, u, myArmy, foes, def, dt) {
+    const pid = u.passiveId;
+    const tier = u.passiveTier; // 1 = Stage2, 2 = Lv.100 MAX, 3 = MEGA!
+    if (!pid || tier <= 0 || pid === 'blade_frenzy' || pid === 'plague_spread') return;
 
-    // 1. ⚡ 磁暴魔偶 / 暴风雷龙 — RADIAL TESLA LIGHTNING SPRAY OUTWARD IN ALL DIRECTIONS!
-    if (sk === 'tesla_spray') {
-      u.lungeX = nx * 5;
-      u.lungeY = ny * 5;
-      const sprayRadius = 148;
-      const nearby = foes
-        .filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= sprayRadius)
-        .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))
-        .slice(0, def.stage >= 3 ? 5 : 4);
-      const targets = nearby.length > 0 ? nearby : [nearest];
-      spawnTeslaSpray(lanePlayer, u.x, u.y, targets, sprayRadius, false);
-      if (lanePlayer.isHuman) sfx.elementHit('lightning', false);
-      for (const t of targets) {
-        this._applyHit(lanePlayer, u, t, false, false, t === nearest ? 0.92 : 0.68, true);
+    u.passiveTimer -= dt;
+    if (u.passiveTimer > 0) return;
+
+    const livingFoes = foes.filter(f => f.hp > 0);
+    if (livingFoes.length === 0) {
+      u.passiveTimer = 0.4;
+      return;
+    }
+
+    // 1. 🔥 GLOBAL BURN (焚世焦热 — ICONIC PC FIRE SPIRIT PASSIVE! Burns ALL enemies & incinerates low-level mobs!)
+    if (pid === 'global_burn') {
+      const interval = tier >= 3 ? 0.45 : (tier === 2 ? 0.58 : 0.72);
+      u.passiveTimer = interval;
+      u.passiveFlash = 1.0;
+
+      const isFireSpirit = def.family === 'ash_imp';
+      const baseFactor = (tier >= 3 ? 0.58 : (tier === 2 ? 0.42 : 0.34)) * (isFireSpirit ? 1.25 : 0.92);
+
+      // Sweeping crimson-gold heatwave expanding across the battlefield!
+      pushVfx(lanePlayer, {
+        kind: 'global_burn_wave',
+        x: u.x,
+        y: u.y,
+        r: tier >= 3 ? 420 : (tier === 2 ? 340 : 280),
+        color: tier >= 3 ? '#ffdd57' : '#ff6b2b',
+        life: 0.48,
+        maxLife: 0.48,
+      });
+      if (lanePlayer.isHuman && u.side === 'ally') {
+        sfx.burnPulse();
+        if (Math.random() < 0.35 && lanePlayer.floatTexts.length < 24) {
+          this._addFloat(lanePlayer, u.x, u.y - 26, tier >= 3 ? '🔥 日冕全屏焚灭!' : '🔥 焚世焦热!', '#ff9f43', tier >= 2);
+        }
+      }
+
+      let fxCount = 0;
+      for (const f of livingFoes) {
+        const fDef = UNITS[f.typeId];
+        if (!fDef) continue;
+        // Low-level incineration bonus: smaller-level enemies literally burn to ashes!
+        const isLowerLvl = fDef.lvl < def.lvl * 0.65;
+        const lowLvlMult = isLowerLvl ? (isFireSpirit || tier >= 3 ? 3.2 : 2.6) : 1.0;
+        const elMult = getTypeMultiplier(def.atk, fDef.def);
+        const tickDmg = Math.max(4, Math.round(u.dmg * baseFactor * lowLvlMult * (0.65 + 0.35 * elMult)));
+
+        f.hp -= tickDmg;
+        f.burnTimer = Math.max(f.burnTimer, tier >= 3 ? 3.2 : 2.2);
+        f.hitFlash = Math.max(f.hitFlash, 0.08);
+        f.lastAttacker = u;
+        if (tier >= 3) f.armorShred = Math.min(8, (f.armorShred || 0) + 1);
+        this._recordDamage(lanePlayer, u, tickDmg);
+
+        if (fxCount < 8) {
+          fxCount++;
+          pushVfx(lanePlayer, {
+            kind: 'flame_puff',
+            x: f.x + (Math.random() - 0.5) * 12,
+            y: f.y - 4,
+            vx: (Math.random() - 0.5) * 18,
+            vy: -54 - Math.random() * 40,
+            r: isLowerLvl ? 8.5 : 5.5,
+            life: 0.36,
+            maxLife: 0.36,
+          });
+        }
+        if (lanePlayer.isHuman && u.side === 'ally' && lanePlayer.floatTexts.length < 28 && (isLowerLvl || Math.random() < 0.28)) {
+          this._addFloat(lanePlayer, f.x, f.y - 16, isLowerLvl ? `🔥焚灭 -${tickDmg}` : `🔥-${tickDmg}`, isLowerLvl ? '#ffdd57' : '#ff8c42', isLowerLvl && tickDmg >= 120);
+        }
       }
       return;
     }
 
-    // 2. ⚡ 天穹雷鹏 — 3-HOP CHAIN LIGHTNING!
+    // 2. ⚡ CHAIN STORM (高压雷暴 — Periodic sky lightning zapping multiple foes!)
+    if (pid === 'chain_storm') {
+      u.passiveTimer = tier >= 3 ? 0.95 : (tier === 2 ? 1.25 : 1.6);
+      u.passiveFlash = 1.0;
+      const strikes = tier >= 3 ? 5 : (tier === 2 ? 3 : 2);
+      const targets = livingFoes
+        .sort((a, b) => a.hp - b.hp)
+        .slice(0, strikes);
+      for (const f of targets) {
+        const fDef = UNITS[f.typeId];
+        const lowMult = fDef && fDef.lvl < def.lvl * 0.65 ? 2.2 : 1.0;
+        const zapDmg = Math.max(8, Math.round(u.dmg * (0.55 + tier * 0.16) * lowMult));
+        f.hp -= zapDmg;
+        f.shockTimer = Math.max(f.shockTimer, 1.2);
+        if (tier >= 2) f.stunTimer = Math.max(f.stunTimer, 0.35);
+        f.hitFlash = 0.1;
+        f.lastAttacker = u;
+        this._recordDamage(lanePlayer, u, zapDmg);
+        pushVfx(lanePlayer, { kind: 'lightning', x: f.x + (Math.random() - 0.5) * 16, y: f.y - 140, x2: f.x, y2: f.y - 4, color: tier >= 3 ? '#7dd3fc' : '#ffe14d', thick: tier >= 3, life: 0.24, maxLife: 0.24 });
+        if (lanePlayer.isHuman && u.side === 'ally' && lanePlayer.floatTexts.length < 28) {
+          this._addFloat(lanePlayer, f.x, f.y - 16, `⚡-${zapDmg}`, '#ffe14d', lowMult > 1);
+        }
+      }
+      if (lanePlayer.isHuman && u.side === 'ally') sfx.elementHit('lightning', false);
+      return;
+    }
+
+    // 3. ❄️ FROST AURA (绝对零度域 — Radiates chilling & freezing frost wave!)
+    if (pid === 'frost_aura') {
+      u.passiveTimer = tier >= 3 ? 0.72 : (tier === 2 ? 0.92 : 1.15);
+      u.passiveFlash = 1.0;
+      const rad = tier >= 3 ? 250 : (tier === 2 ? 195 : 155);
+      pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: rad, color: '#6ce5ff', life: 0.4, maxLife: 0.4, lineWidth: tier >= 3 ? 3.5 : 2.2 });
+      const hits = livingFoes.filter(f => Math.hypot(f.x - u.x, f.y - u.y) <= rad);
+      for (const f of hits) {
+        const fDef = UNITS[f.typeId];
+        const lowMult = fDef && fDef.lvl < def.lvl * 0.65 ? 2.2 : 1.0;
+        const frostDmg = Math.max(5, Math.round(u.dmg * (0.34 + tier * 0.12) * lowMult));
+        f.hp -= frostDmg;
+        f.slowTimer = Math.max(f.slowTimer, 2.0);
+        f.lastAttacker = u;
+        this._recordDamage(lanePlayer, u, frostDmg);
+        if (tier >= 2 && Math.random() < (tier >= 3 ? 0.38 : 0.22)) {
+          this._applySolidFreeze(lanePlayer, f, tier >= 3 ? 1.35 : 0.95);
+        }
+      }
+      return;
+    }
+
+    // 4. 👁 GRAVITY CRUSH (虚空坍缩 — Pulls cluster + armor shred + low-HP void execute!)
+    if (pid === 'gravity_crush') {
+      u.passiveTimer = tier >= 3 ? 1.35 : (tier === 2 ? 1.75 : 2.2);
+      u.passiveFlash = 1.0;
+      const focus = livingFoes[0];
+      const rad = tier >= 3 ? 155 : (tier === 2 ? 125 : 98);
+      pushVfx(lanePlayer, { kind: 'vortex', x: focus.x, y: focus.y + 4, r: rad * 0.72, life: 0.65, maxLife: 0.65 });
+      const hits = livingFoes.filter(f => Math.hypot(f.x - focus.x, f.y - focus.y) <= rad);
+      const execPct = tier >= 3 ? 0.26 : (tier === 2 ? 0.20 : 0.14);
+      for (const f of hits) {
+        f.x += (focus.x - f.x) * 0.32;
+        f.y += (focus.y - f.y) * 0.32;
+        f.armorShred = Math.min(8, (f.armorShred || 0) + tier);
+        const fDef = UNITS[f.typeId];
+        const lowMult = fDef && fDef.lvl < def.lvl * 0.65 ? 2.2 : 1.0;
+        let vDmg = Math.max(8, Math.round(u.dmg * (0.48 + tier * 0.16) * lowMult));
+        if (f.hp / Math.max(1, f.maxHp) <= execPct) {
+          vDmg = Math.max(vDmg, Math.round(f.hp + 10));
+          if (lanePlayer.isHuman && u.side === 'ally' && lanePlayer.floatTexts.length < 28) {
+            this._addFloat(lanePlayer, f.x, f.y - 18, '👁 虚空湮灭!', '#e879f9', true);
+          }
+        }
+        f.hp -= vDmg;
+        f.hitFlash = 0.1;
+        f.lastAttacker = u;
+        this._recordDamage(lanePlayer, u, vDmg);
+      }
+      return;
+    }
+
+    // 5. ✊ QUAKE AFTERSHOCK (震地金身 — Earthshatter AoE + self shield refresh!)
+    if (pid === 'quake_aftershock') {
+      u.passiveTimer = tier >= 3 ? 1.5 : (tier === 2 ? 1.9 : 2.4);
+      u.passiveFlash = 1.0;
+      const rad = tier >= 3 ? 185 : (tier === 2 ? 145 : 115);
+      const shieldGain = Math.round(u.maxHp * (0.09 + tier * 0.04));
+      u.shieldHp = Math.min(Math.round(u.maxHp * 0.45), (u.shieldHp || 0) + shieldGain);
+      pushVfx(lanePlayer, { kind: 'ground_crack', x: u.x, y: u.y + 8, r: rad * 0.65, seed: Math.random() * 10, life: 1.1, maxLife: 1.1 });
+      pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: rad, color: '#f59e0b', life: 0.38, maxLife: 0.38, lineWidth: 3.4 });
+      for (const f of livingFoes) {
+        if (Math.hypot(f.x - u.x, f.y - u.y) <= rad) {
+          const fDef = UNITS[f.typeId];
+          const lowMult = fDef && fDef.lvl < def.lvl * 0.65 ? 2.2 : 1.0;
+          const qDmg = Math.max(8, Math.round(u.dmg * (0.55 + tier * 0.18) * lowMult));
+          f.hp -= qDmg;
+          f.stunTimer = Math.max(f.stunTimer, tier >= 3 ? 0.8 : 0.5);
+          f.hitFlash = 0.1;
+          f.lastAttacker = u;
+          this._recordDamage(lanePlayer, u, qDmg);
+        }
+      }
+      return;
+    }
+
+    // 6. 💚 SANCTUARY PULSE (圣泉潮涌 — Heals nearby allies + tidal push damages foes!)
+    if (pid === 'sanctuary_pulse') {
+      u.passiveTimer = tier >= 3 ? 1.4 : (tier === 2 ? 1.75 : 2.2);
+      u.passiveFlash = 1.0;
+      const rad = tier >= 3 ? 210 : (tier === 2 ? 165 : 130);
+      pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: rad, color: '#4ade80', life: 0.42, maxLife: 0.42, lineWidth: 2.8 });
+      for (const a of myArmy) {
+        if (a.hp > 0 && a.hp < a.maxHp && Math.hypot(a.x - u.x, a.y - u.y) <= rad) {
+          const hAmt = Math.round(a.maxHp * (0.06 + tier * 0.03) * (this.timer < 70 ? 0.5 : 1));
+          a.hp = Math.min(a.maxHp, a.hp + hAmt);
+          pushVfx(lanePlayer, { kind: 'heal_plus', x: a.x, y: a.y - 12, vy: -30, life: 0.42, maxLife: 0.42 });
+        }
+      }
+      const pushDir = u.side === 'ally' ? 1 : -1;
+      for (const f of livingFoes) {
+        if (Math.hypot(f.x - u.x, f.y - u.y) <= rad * 0.85) {
+          const sDmg = Math.max(5, Math.round(u.dmg * (0.35 + tier * 0.12)));
+          f.hp -= sDmg;
+          f.y = Math.max(ZONES.battleTop + 14, Math.min(ZONES.battleBottom - 12, f.y + pushDir * (12 + tier * 5)));
+          f.lastAttacker = u;
+          this._recordDamage(lanePlayer, u, sDmg);
+        }
+      }
+    }
+  }
+
+  // Every creature family executes its OWN signature visual & gameplay basic attack!
+  _performBasicSkillAttack(lanePlayer, u, nearest, myArmy, foes, nx, ny, dist, school, style, def) {
+    const sk = u.skillId;
+    u.castAnim = 0.24;
+
+    // 1. ⚡ 磁暴魔偶 / 暴风雷龙 — RADIAL TESLA LIGHTNING SPRAY!
+    if (sk === 'tesla_spray') {
+      u.lungeX = nx * 6;
+      u.lungeY = ny * 6;
+      const sprayRadius = 152 + u.passiveTier * 22;
+      const maxTargets = 3 + u.passiveTier * 2;
+      const nearby = foes
+        .filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= sprayRadius)
+        .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))
+        .slice(0, maxTargets);
+      const targets = nearby.length > 0 ? nearby : [nearest];
+      spawnTeslaSpray(lanePlayer, u.x, u.y, targets, sprayRadius, u.passiveTier >= 3);
+      if (lanePlayer.isHuman) sfx.elementHit('lightning', false);
+      for (const t of targets) {
+        this._applyHit(lanePlayer, u, t, false, false, t === nearest ? 0.95 : 0.72, true);
+      }
+      return;
+    }
+
+    // 2. ⚡ 天穹雷鹏 — MULTI-HOP CHAIN LIGHTNING!
     if (sk === 'sky_thunder') {
       const hitSet = [nearest];
       let prev = nearest;
       pushVfx(lanePlayer, { kind: 'lightning', x: u.x, y: u.y - 12, x2: nearest.x, y2: nearest.y - 8, color: '#ffe14d', thick: true, life: 0.24, maxLife: 0.24 });
       this._applyHit(lanePlayer, u, nearest, false, false, 1.0, true);
-      for (let hop = 0; hop < 2; hop++) {
-        const nextF = foes.find(f => f.hp > 0 && !hitSet.includes(f) && Math.hypot(f.x - prev.x, f.y - prev.y) < 120);
+      const hops = 2 + u.passiveTier;
+      for (let hop = 0; hop < hops; hop++) {
+        const nextF = foes.find(f => f.hp > 0 && !hitSet.includes(f) && Math.hypot(f.x - prev.x, f.y - prev.y) < 130);
         if (!nextF) break;
         hitSet.push(nextF);
         pushVfx(lanePlayer, { kind: 'lightning', x: prev.x, y: prev.y - 8, x2: nextF.x, y2: nextF.y - 8, color: '#7dd3fc', life: 0.22, maxLife: 0.22 });
-        this._applyHit(lanePlayer, u, nextF, false, false, 0.7, true);
+        this._applyHit(lanePlayer, u, nextF, false, false, 0.72, true);
         prev = nextF;
       }
       if (lanePlayer.isHuman) sfx.elementHit('lightning', false);
       return;
     }
 
-    // 3. 💚 灵花祭司 / 极光灵蛟 / 森罗圣鹿 — HEALING BEAM TO WOUNDED ALLY + LEAF/WATER SHOT!
+    // 3. 💚 灵花祭司 / 极光灵蛟 / 森罗圣鹿 — HEALING BEAM + PROJECTILE!
     if (sk === 'ally_heal' || sk === 'forest_sanctuary') {
       const wounded = myArmy
         .filter(a => a.hp > 0 && a.hp < a.maxHp * 0.96)
         .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp));
       if (wounded.length > 0) {
         const targetAlly = wounded[0];
-        const healAmt = Math.round((u.dmg * 1.15 + targetAlly.maxHp * 0.04) * (this.timer < 75 ? 0.5 : 1));
+        const healAmt = Math.round((u.dmg * 1.15 + targetAlly.maxHp * 0.045) * (this.timer < 70 ? 0.5 : 1));
         targetAlly.hp = Math.min(targetAlly.maxHp, targetAlly.hp + healAmt);
         pushVfx(lanePlayer, { kind: 'heal_beam', x: u.x, y: u.y - 10, x2: targetAlly.x, y2: targetAlly.y - 8, life: 0.36, maxLife: 0.36 });
         pushVfx(lanePlayer, { kind: 'heal_plus', x: targetAlly.x + (Math.random() - 0.5) * 14, y: targetAlly.y - 12, vy: -32, life: 0.48, maxLife: 0.48 });
-        if (lanePlayer.isHuman && lanePlayer.floatTexts.length < 24 && Math.random() < 0.45) {
-          this._addFloat(lanePlayer, targetAlly.x, targetAlly.y - 18, `💚 +${healAmt}`, '#6ee7b7', false);
-        }
       }
-      // Also shoot a crisp projectile at nearest enemy
-      const spd = 390;
+      const spd = 400;
       lanePlayer.projectiles.push({
         x: u.x + nx * 12, y: u.y - 8 + ny * 10, vx: nx * spd, vy: ny * spd,
-        life: dist / spd + 0.14, color: style.main, school, radius: 4.8,
+        life: dist / spd + 0.14, color: style.main, school, radius: 5.0,
         attacker: u, target: nearest, aoe: false, isUlt: false,
       });
       return;
     }
 
-    // 4. 💧 潮歌海妖 — STRAIGHT PIERCING HYDRO LASER BEAM!
+    // 4. 💧 潮歌海妖 — PIERCING HYDRO BEAM!
     if (sk === 'hydro_beam') {
-      const endX = u.x + nx * Math.max(dist + 55, 165);
-      const endY = u.y - 8 + ny * Math.max(dist + 55, 165);
-      pushVfx(lanePlayer, { kind: 'beam', x: u.x, y: u.y - 10, x2: endX, y2: endY, color: '#38bdf8', life: 0.24, maxLife: 0.24 });
+      const endX = u.x + nx * Math.max(dist + 60, 175);
+      const endY = u.y - 8 + ny * Math.max(dist + 60, 175);
+      pushVfx(lanePlayer, { kind: 'beam', x: u.x, y: u.y - 10, x2: endX, y2: endY, color: '#38bdf8', thick: u.passiveTier >= 3, life: 0.24, maxLife: 0.24 });
       if (lanePlayer.isHuman) sfx.elementHit('water', false);
       for (const f of foes) {
         if (f.hp <= 0) continue;
-        // Point-to-segment distance check along beam!
         const vx = endX - u.x, vy = endY - (u.y - 8);
         const len2 = Math.max(1, vx * vx + vy * vy);
         const proj = Math.max(0, Math.min(1, ((f.x - u.x) * vx + (f.y - (u.y - 8)) * vy) / len2));
         const px = u.x + proj * vx, py = (u.y - 8) + proj * vy;
         if (Math.hypot(f.x - px, f.y - py) <= 28) {
-          this._applyHit(lanePlayer, u, f, false, false, f === nearest ? 1.0 : 0.72, false);
+          this._applyHit(lanePlayer, u, f, false, false, f === nearest ? 1.0 : 0.74, false);
         }
       }
       return;
     }
 
-    // 5. 🔥 炎牙魔犬 / 炼狱炎龙 — WIDE SWEEPING FLAME / DRAGON BREATH CONE!
+    // 5. 🔥 炎牙魔犬 / 炼狱炎龙 — WIDE FLAME BREATH CONE!
     if (sk === 'flame_breath' || sk === 'dragon_inferno') {
-      u.lungeX = nx * 8;
-      u.lungeY = ny * 8;
+      u.lungeX = nx * 9;
+      u.lungeY = ny * 9;
       pushVfx(lanePlayer, {
         kind: 'flame_cone', x: u.x, y: u.y - 8, x2: nearest.x, y2: nearest.y - 6,
-        color: style.main, wide: sk === 'dragon_inferno', life: 0.3, maxLife: 0.3,
+        color: style.main, wide: sk === 'dragon_inferno' || u.passiveTier >= 3, life: 0.3, maxLife: 0.3,
       });
       if (lanePlayer.isHuman) sfx.elementHit(school, false);
       this._applyHit(lanePlayer, u, nearest, true, false, 1.0);
       return;
     }
 
-    // 6. 🌊 沧澜钳魔 — TIDAL PUSH KNOCKBACK WAVE!
+    // 6. 🌊 沧澜钳魔 — TIDAL KNOCKBACK!
     if (sk === 'tidal_push') {
       u.lungeX = nx * 16;
       u.lungeY = ny * 14;
       pushVfx(lanePlayer, { kind: 'tidal_wave', x: u.x, y: u.y - 4, angle: Math.atan2(ny, nx), life: 0.32, maxLife: 0.32 });
       this._applyHit(lanePlayer, u, nearest, true, false, 1.0);
-      // Physically shove enemy back away from our defense line!
       const pushDir = u.side === 'ally' ? 1 : -1;
       for (const f of foes) {
-        if (f.hp > 0 && Math.hypot(f.x - nearest.x, f.y - nearest.y) <= 58) {
+        if (f.hp > 0 && Math.hypot(f.x - nearest.x, f.y - nearest.y) <= 60) {
           f.y = Math.max(ZONES.battleTop + 14, Math.min(ZONES.battleBottom - 12, f.y + pushDir * 24));
           f.knockY = pushDir * 14;
         }
@@ -1224,15 +1749,15 @@ export class GameSimulation {
       return;
     }
 
-    // 7. 🌋 熔岩魔怪 — ERUPTS PERSISTENT BUBBLING LAVA POOL!
+    // 7. 🌋 熔岩魔怪 — LAVA POOL!
     if (sk === 'lava_pool') {
       u.lungeX = nx * 14;
       u.lungeY = ny * 12;
       pushVfx(lanePlayer, { kind: 'slash', x: (u.x + nearest.x) * 0.5, y: (u.y + nearest.y) * 0.5 - 6, angle: Math.atan2(ny, nx), r: 28, color: '#ff6b2b', life: 0.22, maxLife: 0.22 });
       this._applyHit(lanePlayer, u, nearest, true, false, 1.0);
       if (lanePlayer.hazards.length < 14) {
-        lanePlayer.hazards.push({ kind: 'lava', side: u.side, x: nearest.x, y: nearest.y + 6, r: 44, dps: Math.max(6, Math.round(u.dmg * 0.32)), life: 2.6, tick: 0.4 });
-        pushVfx(lanePlayer, { kind: 'lava_pool', x: nearest.x, y: nearest.y + 6, r: 44, life: 2.6, maxLife: 2.6 });
+        lanePlayer.hazards.push({ kind: 'lava', side: u.side, source: u, x: nearest.x, y: nearest.y + 6, r: 46 + u.passiveTier * 6, dps: Math.max(6, Math.round(u.dmg * 0.34)), life: 2.6, tick: 0.4 });
+        pushVfx(lanePlayer, { kind: 'lava_pool', x: nearest.x, y: nearest.y + 6, r: 46 + u.passiveTier * 6, life: 2.6, maxLife: 2.6 });
       }
       return;
     }
@@ -1240,17 +1765,17 @@ export class GameSimulation {
     // 8. ❄️ 霜翼冰凰 — MULTI-SPEAR FROST VOLLEY!
     if (sk === 'phoenix_freeze') {
       const targets = foes
-        .filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= u.range + 45)
-        .slice(0, 3);
+        .filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= u.range + 50)
+        .slice(0, u.passiveTier >= 3 ? 5 : 3);
       for (const t of targets) {
         const tdx = t.x - u.x, tdy = t.y - u.y;
         const td = Math.max(1, Math.hypot(tdx, tdy));
-        const spd = 450;
+        const spd = 460;
         lanePlayer.projectiles.push({
           x: u.x + (tdx / td) * 14, y: u.y - 10,
           vx: (tdx / td) * spd, vy: (tdy / td) * spd,
           life: td / spd + 0.14, color: '#6ce5ff', school: 'ice', radius: 6.4,
-          attacker: u, target: t, aoe: false, isUlt: false, powerMult: t === nearest ? 1.0 : 0.72,
+          attacker: u, target: t, aoe: false, isUlt: false, powerMult: t === nearest ? 1.0 : 0.74,
         });
       }
       return;
@@ -1258,30 +1783,30 @@ export class GameSimulation {
 
     // 9. DEFAULT RANGED / MELEE SIGNATURE ATTACKS
     if (u.range >= 65) {
-      u.lungeX = nx * 7;
-      u.lungeY = ny * 7;
+      u.lungeX = -nx * 5; // snappy ranged recoil!
+      u.lungeY = -ny * 5;
       if (school === 'lightning') {
         pushVfx(lanePlayer, { kind: 'lightning', x: u.x, y: u.y - 12, x2: nearest.x, y2: nearest.y - 8, color: '#ffe14d', life: 0.22, maxLife: 0.22 });
         this._applyHit(lanePlayer, u, nearest, u.traits.includes('aoe'), false);
       } else {
-        const spd = school === 'ice' ? 440 : 395;
+        const spd = school === 'ice' ? 450 : 405;
         lanePlayer.projectiles.push({
           x: u.x + nx * 14, y: u.y - 8 + ny * 10,
           vx: nx * spd, vy: ny * spd,
           life: dist / spd + 0.14, color: style.main, school,
-          radius: def.legendary ? 6.8 : 5.0,
+          radius: def.isMega ? 7.8 : (def.legendary ? 6.8 : 5.0),
           attacker: u, target: nearest, aoe: u.traits.includes('aoe'), isUlt: false,
         });
       }
     } else {
-      u.lungeX = nx * 16;
-      u.lungeY = ny * 14;
+      u.lungeX = nx * 18;
+      u.lungeY = ny * 15;
       if (school === 'psychic' || school === 'poison') {
         pushVfx(lanePlayer, { kind: 'shadow_claw', x: nearest.x, y: nearest.y - 8, angle: Math.atan2(ny, nx), color: style.main, life: 0.24, maxLife: 0.24 });
       } else {
         pushVfx(lanePlayer, {
           kind: 'slash', x: (u.x + nearest.x) * 0.5, y: (u.y + nearest.y) * 0.5 - 8,
-          angle: Math.atan2(ny, nx), r: def.legendary ? 34 : 25,
+          angle: Math.atan2(ny, nx), r: def.isMega ? 38 : (def.legendary ? 34 : 25),
           color: style.main, life: 0.22, maxLife: 0.22,
         });
       }
@@ -1289,83 +1814,81 @@ export class GameSimulation {
     }
   }
 
-  // Signature Elemental Ultimate Spell (fires at 100% energy bar!)
   _castSignatureUltimate(lanePlayer, u, target, myArmy, foes, school, style, def) {
     const sk = u.skillId;
-    u.castAnim = 0.36;
+    u.castAnim = 0.4;
     const dx = target.x - u.x, dy = target.y - u.y;
     const dist = Math.max(1, Math.hypot(dx, dy));
     u.lungeX = (dx / dist) * 14;
     u.lungeY = (dy / dist) * 14;
 
-    // Spinning Arcane Magic Sigil beneath every ulting caster!
-    pushVfx(lanePlayer, { kind: 'cast_sigil', x: u.x, y: u.y + 8, r: def.legendary ? 46 : 32, color: style.main, life: 0.45, maxLife: 0.45 });
+    pushVfx(lanePlayer, { kind: 'cast_sigil', x: u.x, y: u.y + 8, r: def.isMega ? 54 : (def.legendary ? 46 : 32), color: def.isMega ? '#ffe066' : style.main, life: 0.48, maxLife: 0.48 });
 
     if (lanePlayer.isHuman) {
       sfx.elementHit(school, true);
-      if ((u.side === 'ally' || def.legendary) && lanePlayer.floatTexts.length < 24) {
-        this._addFloat(lanePlayer, u.x, u.y - 28, `✦ ${def.skillName}`, style.hi, true);
+      if ((u.side === 'ally' || def.legendary || def.isMega) && lanePlayer.floatTexts.length < 24) {
+        this._addFloat(lanePlayer, u.x, u.y - 28, `${def.isMega ? '🌟' : '✦'} ${def.skillName}`, def.isMega ? '#ffe066' : style.hi, true);
       }
-      if (def.legendary && this.cb.onShake) this.cb.onShake(6);
+      if ((def.legendary || def.isMega) && this.cb.onShake) this.cb.onShake(def.isMega ? 8 : 6);
     }
 
-    // 1. ⚡ 磁暴魔偶 ULTIMATE: 360-DEGREE OVERLOAD TESLA STORM WEB!
     if (sk === 'tesla_spray') {
       const victims = foes
-        .filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= 185)
-        .slice(0, 6);
+        .filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= (def.isMega ? 240 : 190))
+        .slice(0, def.isMega ? 9 : 6);
       const list = victims.length > 0 ? victims : [target];
-      spawnTeslaSpray(lanePlayer, u.x, u.y, list, 185, true);
+      spawnTeslaSpray(lanePlayer, u.x, u.y, list, def.isMega ? 230 : 185, true);
       for (const v of list) {
-        v.stunTimer = Math.max(v.stunTimer, 0.75);
-        this._applyHit(lanePlayer, u, v, false, true, 1.55, true);
+        v.stunTimer = Math.max(v.stunTimer, 0.8);
+        this._applyHit(lanePlayer, u, v, false, true, def.isMega ? 1.85 : 1.55, true);
       }
       return;
     }
 
-    // 2. ❄️ 霜翼冰凰 / 极地冰刺 / 寒霜晶卫 ULTIMATE: BLIZZARD FREEZE CYCLONE!
     if (sk === 'phoenix_freeze' || sk === 'frost_spikes' || sk === 'counter_freeze') {
       if (sk === 'counter_freeze') {
-        u.shieldHp = (u.shieldHp || 0) + Math.round(u.maxHp * 0.22);
+        u.shieldHp = (u.shieldHp || 0) + Math.round(u.maxHp * 0.25);
       }
       const cx = sk === 'counter_freeze' ? u.x : target.x;
       const cy = sk === 'counter_freeze' ? u.y : target.y;
-      const rad = sk === 'phoenix_freeze' ? 128 : 96;
+      const rad = (sk === 'phoenix_freeze' ? 132 : 100) + (def.isMega ? 40 : 0);
       pushVfx(lanePlayer, { kind: 'blizzard', x: cx, y: cy, r: rad, life: 0.72, maxLife: 0.72 });
-      spawnFreezeSnap(lanePlayer, cx, cy, sk === 'phoenix_freeze' ? 1.65 : 1.3);
+      spawnFreezeSnap(lanePlayer, cx, cy, def.isMega ? 1.85 : (sk === 'phoenix_freeze' ? 1.65 : 1.3));
       if (lanePlayer.isHuman) sfx.freezeSnap();
-      const hits = foes.filter(f => f.hp > 0 && Math.hypot(f.x - cx, f.y - cy) <= rad).slice(0, 6);
+      const hits = foes.filter(f => f.hp > 0 && Math.hypot(f.x - cx, f.y - cy) <= rad).slice(0, def.isMega ? 9 : 6);
       for (const f of hits) {
-        this._applySolidFreeze(lanePlayer, f, sk === 'phoenix_freeze' ? 1.75 : 1.25);
-        this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.65 : 1.05, true);
+        this._applySolidFreeze(lanePlayer, f, def.isMega ? 2.0 : (sk === 'phoenix_freeze' ? 1.75 : 1.25));
+        this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.75 : 1.12, true);
       }
       return;
     }
 
-    // 3. ⚡ 天穹雷鹏 / 雷鸣图腾 ULTIMATE: SKY THUNDER PILLARS!
     if (sk === 'sky_thunder' || sk === 'aura_haste') {
-      const strikes = foes.filter(f => f.hp > 0).slice(0, sk === 'sky_thunder' ? 4 : 2);
+      const strikes = foes.filter(f => f.hp > 0).slice(0, def.isMega ? 6 : (sk === 'sky_thunder' ? 4 : 2));
       for (const f of strikes) {
         pushVfx(lanePlayer, { kind: 'lightning', x: f.x + (Math.random() - 0.5) * 14, y: f.y - 175, x2: f.x, y2: f.y, color: '#ffe14d', thick: true, life: 0.34, maxLife: 0.34 });
-        pushVfx(lanePlayer, { kind: 'pillar', x: f.x, y: f.y, color: '#ffe14d', width: 32, life: 0.32, maxLife: 0.32 });
+        pushVfx(lanePlayer, { kind: 'pillar', x: f.x, y: f.y, color: '#ffe14d', width: 34, life: 0.32, maxLife: 0.32 });
         spawnElementalImpact(lanePlayer, f.x, f.y, 'lightning', 1.45);
         f.stunTimer = Math.max(f.stunTimer, 0.85);
-        this._applyHit(lanePlayer, u, f, false, true, 1.55, true);
+        this._applyHit(lanePlayer, u, f, false, true, 1.65, true);
       }
       return;
     }
 
-    // 4. 🔥 赤焰灵狐 / 炽翼火凰 ULTIMATE: FALLING SKY METEOR!
-    if (sk === 'fire_meteor') {
-      pushVfx(lanePlayer, { kind: 'sky_meteor', x: target.x, y: target.y, life: 0.42, maxLife: 0.42 });
-      spawnElementalImpact(lanePlayer, target.x, target.y, 'fire', 1.75);
-      if (lanePlayer.isHuman && this.cb.onShake) this.cb.onShake(5);
-      const hits = foes.filter(f => f.hp > 0 && Math.hypot(f.x - target.x, f.y - target.y) <= 98).slice(0, 5);
-      for (const f of hits) this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.8 : 1.05, true);
+    if (sk === 'fire_meteor' || sk === 'burn_shred') {
+      const drops = def.isMega ? 2 : 1;
+      const targets = foes.filter(f => f.hp > 0).slice(0, drops);
+      const dropList = targets.length > 0 ? targets : [target];
+      for (const dtgt of dropList) {
+        pushVfx(lanePlayer, { kind: 'sky_meteor', x: dtgt.x, y: dtgt.y, life: 0.42, maxLife: 0.42 });
+        spawnElementalImpact(lanePlayer, dtgt.x, dtgt.y, 'fire', def.isMega ? 2.0 : 1.75);
+        const hits = foes.filter(f => f.hp > 0 && Math.hypot(f.x - dtgt.x, f.y - dtgt.y) <= (def.isMega ? 130 : 102)).slice(0, 7);
+        for (const f of hits) this._applyHit(lanePlayer, u, f, false, true, f === dtgt ? 1.9 : 1.15, true);
+      }
+      if (lanePlayer.isHuman && this.cb.onShake) this.cb.onShake(6);
       return;
     }
 
-    // 5. ⚡👁 迅雷影豹 / 影刃刺客 ULTIMATE: BLINK TELEPORT ASSASSINATE!
     if (sk === 'blink_strike' || sk === 'execute_slash') {
       const aliveFoes = foes.filter(f => f.hp > 0);
       let victim = target;
@@ -1373,7 +1896,6 @@ export class GameSimulation {
         if (sk === 'execute_slash') {
           victim = aliveFoes.sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
         } else {
-          // Teleport to farthest backline enemy!
           victim = aliveFoes.sort((a, b) => Math.hypot(b.x - u.x, b.y - u.y) - Math.hypot(a.x - u.x, a.y - u.y))[0];
         }
       }
@@ -1382,116 +1904,111 @@ export class GameSimulation {
       u.y = Math.max(ZONES.battleTop + 14, Math.min(ZONES.battleBottom - 14, victim.y));
       pushVfx(lanePlayer, { kind: 'blink_trail', x: ox, y: oy - 10, x2: u.x, y2: u.y - 10, color: style.main, life: 0.34, maxLife: 0.34 });
       pushVfx(lanePlayer, { kind: 'shadow_claw', x: victim.x, y: victim.y - 8, angle: -0.7, color: style.main, life: 0.32, maxLife: 0.32 });
-      const execMult = (sk === 'execute_slash' && victim.hp < victim.maxHp * 0.45) ? 2.6 : 2.15;
-      this._applyHit(lanePlayer, u, victim, false, true, execMult, false);
+      const execMult = (sk === 'execute_slash' && victim.hp < victim.maxHp * 0.45) ? 2.8 : 2.25;
+      this._applyHit(lanePlayer, u, victim, def.isMega, true, execMult, false);
       return;
     }
 
-    // 6. 💚 灵花祭司 / 森罗圣鹿 ULTIMATE: MULTI-ALLY HEALING WAVE!
     if (sk === 'ally_heal' || sk === 'forest_sanctuary') {
       const wounded = myArmy
         .filter(a => a.hp > 0)
         .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))
-        .slice(0, sk === 'forest_sanctuary' ? 5 : 3);
+        .slice(0, def.isMega ? 6 : (sk === 'forest_sanctuary' ? 5 : 3));
       for (const a of wounded) {
-        const healAmt = Math.round((u.dmg * 1.6 + a.maxHp * 0.08) * (this.timer < 75 ? 0.5 : 1));
+        const healAmt = Math.round((u.dmg * 1.65 + a.maxHp * 0.09) * (this.timer < 70 ? 0.5 : 1));
         a.hp = Math.min(a.maxHp, a.hp + healAmt);
         pushVfx(lanePlayer, { kind: 'heal_beam', x: u.x, y: u.y - 10, x2: a.x, y2: a.y - 8, life: 0.45, maxLife: 0.45 });
         pushVfx(lanePlayer, { kind: 'ring', x: a.x, y: a.y, r: 36, color: '#4ade80', life: 0.4, maxLife: 0.4, lineWidth: 2.6 });
         pushVfx(lanePlayer, { kind: 'heal_plus', x: a.x, y: a.y - 14, vy: -36, life: 0.55, maxLife: 0.55 });
       }
-      if (sk === 'forest_sanctuary') {
-        spawnElementalImpact(lanePlayer, target.x, target.y, 'grass', 1.6);
-        this._applyHit(lanePlayer, u, target, true, true, 1.4);
+      if (sk === 'forest_sanctuary' || def.isMega) {
+        spawnElementalImpact(lanePlayer, target.x, target.y, 'grass', 1.65);
+        this._applyHit(lanePlayer, u, target, true, true, 1.45);
       }
       return;
     }
 
-    // 7. 👁 星界学徒 / 虚空主宰 / 星界魔神 ULTIMATE: GRAVITY PULL VORTEX + PSYCHIC NOVA!
     if (sk === 'void_vortex' || sk === 'astral_rift') {
-      pushVfx(lanePlayer, { kind: 'vortex', x: target.x, y: target.y + 6, r: 78, life: 0.9, maxLife: 0.9 });
-      if (sk === 'astral_rift') {
+      pushVfx(lanePlayer, { kind: 'vortex', x: target.x, y: target.y + 6, r: def.isMega ? 105 : 80, life: 0.9, maxLife: 0.9 });
+      if (sk === 'astral_rift' || def.isMega) {
         pushVfx(lanePlayer, { kind: 'beam', x: u.x, y: u.y - 10, x2: target.x, y2: target.y - 6, color: '#d946ef', thick: true, life: 0.36, maxLife: 0.36 });
       }
-      spawnElementalImpact(lanePlayer, target.x, target.y, 'psychic', 1.7);
-      const pulled = foes.filter(f => f.hp > 0 && Math.hypot(f.x - target.x, f.y - target.y) <= 118).slice(0, 6);
+      spawnElementalImpact(lanePlayer, target.x, target.y, 'psychic', 1.75);
+      const pulled = foes.filter(f => f.hp > 0 && Math.hypot(f.x - target.x, f.y - target.y) <= (def.isMega ? 150 : 120)).slice(0, 8);
       for (const f of pulled) {
-        // Physically pull enemies inward toward vortex center!
         f.x += (target.x - f.x) * 0.42;
         f.y += (target.y - f.y) * 0.42;
-        f.armorShred = Math.min(6, (f.armorShred || 0) + 2);
-        this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.75 : 1.0, true);
+        f.armorShred = Math.min(8, (f.armorShred || 0) + 2);
+        this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.85 : 1.08, true);
       }
       return;
     }
 
-    // 8. 🛡️ 玄铁甲虫 / 玄钢巨蟒 ULTIMATE: GOLDEN IRON WALL SHIELD DOME!
     if (sk === 'iron_wall') {
-      const gain = Math.round(u.maxHp * 0.24);
-      u.shieldHp = Math.min(Math.round(u.maxHp * 0.42), (u.shieldHp || 0) + gain);
-      pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: 52, color: '#facc15', life: 0.45, maxLife: 0.45, lineWidth: 4 });
+      const gain = Math.round(u.maxHp * (def.isMega ? 0.32 : 0.24));
+      u.shieldHp = Math.min(Math.round(u.maxHp * 0.48), (u.shieldHp || 0) + gain);
+      pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: 56, color: '#facc15', life: 0.45, maxLife: 0.45, lineWidth: 4 });
       if (lanePlayer.isHuman) this._addFloat(lanePlayer, u.x, u.y - 22, `🛡️ 护盾 +${gain}`, '#fde047', true);
-      spawnElementalImpact(lanePlayer, target.x, target.y, 'fighter', 1.35);
-      this._applyHit(lanePlayer, u, target, true, true, 1.35);
+      spawnElementalImpact(lanePlayer, target.x, target.y, 'fighter', 1.4);
+      this._applyHit(lanePlayer, u, target, true, true, 1.4);
       return;
     }
 
-    // 9. ☠ 毒牙幼蛇 / 蚀骨魔花 ULTIMATE: PERSISTENT TOXIC VENOM POOL!
     if (sk === 'venom_cloud') {
-      spawnElementalImpact(lanePlayer, target.x, target.y, 'poison', 1.75);
+      spawnElementalImpact(lanePlayer, target.x, target.y, 'poison', 1.8);
       if (lanePlayer.hazards.length < 14) {
-        lanePlayer.hazards.push({ kind: 'venom', side: u.side, x: target.x, y: target.y, r: 64, dps: Math.max(8, Math.round(u.dmg * 0.42)), life: 3.2, tick: 0.4 });
+        lanePlayer.hazards.push({ kind: 'venom', side: u.side, source: u, x: target.x, y: target.y, r: def.isMega ? 84 : 66, dps: Math.max(8, Math.round(u.dmg * 0.45)), life: 3.4, tick: 0.4 });
       }
-      const hits = foes.filter(f => f.hp > 0 && Math.hypot(f.x - target.x, f.y - target.y) <= 84).slice(0, 5);
+      const hits = foes.filter(f => f.hp > 0 && Math.hypot(f.x - target.x, f.y - target.y) <= (def.isMega ? 110 : 86)).slice(0, 7);
       for (const f of hits) {
-        f.armorShred = Math.min(6, (f.armorShred || 0) + 2);
-        this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.55 : 0.95, true);
+        f.armorShred = Math.min(8, (f.armorShred || 0) + 2);
+        f.poisonStacks = Math.min(5, (f.poisonStacks || 0) + 2);
+        this._applyHit(lanePlayer, u, f, false, true, f === target ? 1.6 : 1.0, true);
       }
       return;
     }
 
-    // 10. 🏹 苍穹猎鹰 ULTIMATE: 5-BOLT SONIC BARRAGE!
     if (sk === 'sonic_barrage') {
-      const targets = foes.filter(f => f.hp > 0).slice(0, 5);
-      for (let k = 0; k < 5; k++) {
+      const bolts = def.isMega ? 7 : 5;
+      const targets = foes.filter(f => f.hp > 0).slice(0, bolts);
+      for (let k = 0; k < bolts; k++) {
         const t = targets[k % Math.max(1, targets.length)] || target;
         const tdx = t.x - u.x, tdy = t.y - u.y;
         const td = Math.max(1, Math.hypot(tdx, tdy));
-        const spd = 480;
+        const spd = 490;
         lanePlayer.projectiles.push({
           x: u.x, y: u.y - 8, vx: (tdx / td) * spd, vy: (tdy / td) * spd,
           life: td / spd + 0.14, color: '#f8fafc', school: 'normal', radius: 5.5,
-          attacker: u, target: t, aoe: false, isUlt: true, powerMult: 0.85,
+          attacker: u, target: t, aoe: false, isUlt: true, powerMult: 0.9,
         });
       }
       return;
     }
 
-    // 11. ✊ 碎岩傀儡 / 黑曜巨神 / 斗气武徒 & 🔥🐉 炎龙/烈焰/水炮 ULTIMATES!
     if (school === 'fire' || school === 'dragon') {
       pushVfx(lanePlayer, { kind: 'flame_cone', x: u.x, y: u.y - 10, x2: target.x, y2: target.y - 4, color: style.main, wide: true, life: 0.42, maxLife: 0.42 });
-      spawnElementalImpact(lanePlayer, target.x, target.y, school, 1.65);
+      spawnElementalImpact(lanePlayer, target.x, target.y, school, 1.7);
     } else if (school === 'water') {
       pushVfx(lanePlayer, { kind: 'beam', x: u.x, y: u.y - 10, x2: target.x, y2: target.y - 6, color: '#38bdf8', thick: true, life: 0.36, maxLife: 0.36 });
-      spawnElementalImpact(lanePlayer, target.x, target.y, 'water', 1.6);
+      spawnElementalImpact(lanePlayer, target.x, target.y, 'water', 1.65);
     } else if (school === 'fighter') {
-      spawnElementalImpact(lanePlayer, target.x, target.y, 'fighter', 1.8);
+      spawnElementalImpact(lanePlayer, target.x, target.y, 'fighter', 1.85);
       if (lanePlayer.isHuman && this.cb.onShake) this.cb.onShake(5);
     } else {
-      spawnElementalImpact(lanePlayer, target.x, target.y, school, 1.5);
+      spawnElementalImpact(lanePlayer, target.x, target.y, school, 1.55);
     }
 
-    this._applyHit(lanePlayer, u, target, true, true, 1.75);
-    const radius = (sk === 'titan_cataclysm' || school === 'dragon') ? 104 : 84;
+    this._applyHit(lanePlayer, u, target, true, true, def.isMega ? 2.0 : 1.75);
+    const radius = (sk === 'titan_cataclysm' || school === 'dragon' || def.isMega) ? 116 : 86;
     let extra = 0;
     for (const f of foes) {
       if (f === target || f.hp <= 0) continue;
-      if (Math.hypot(f.x - target.x, f.y - target.y) <= radius && extra < 5) {
+      if (Math.hypot(f.x - target.x, f.y - target.y) <= radius && extra < (def.isMega ? 7 : 5)) {
         extra++;
         if (sk === 'quake_slam' || sk === 'titan_cataclysm' || sk === 'breaker_combo') {
           f.stunTimer = Math.max(f.stunTimer, sk === 'titan_cataclysm' ? 1.5 : 1.0);
         }
-        this._applyHit(lanePlayer, u, f, false, true, 0.95, true);
+        this._applyHit(lanePlayer, u, f, false, true, 1.0, true);
       }
     }
   }
@@ -1532,10 +2049,9 @@ export class GameSimulation {
     const mult = getTypeMultiplier(aDef.atk, tDef.def);
     let armor = target.armor - (target.armorShred || 0);
     const foeArmy = target.side === 'ally' ? lanePlayer.enemies : lanePlayer.clones;
-    if (foeArmy.some(f => f.hp > 0 && f.traits.includes('aura_def') && Math.hypot(f.x - target.x, f.y - target.y) < 130)) {
+    if (foeArmy.some(f => f.hp > 0 && f.traits.includes('aura_def') && Math.hypot(f.x - target.x, f.y - target.y) < 135)) {
       armor -= 3;
     }
-    // Armor Pierce skill ignores 60% of positive armor!
     if (attacker.skillId === 'armor_pierce' && armor > 0) armor *= 0.4;
     armor = Math.max(-8, armor);
 
@@ -1543,33 +2059,32 @@ export class GameSimulation {
       ? 1 - (0.06 * armor) / (1 + 0.06 * armor)
       : 2 - Math.pow(0.94, -armor);
 
-    const overtimeMult = this.timer < 75 ? (1 + (75 - this.timer) * 0.04) : 1.0;
-    const isCrit = attacker.traits.includes('crit') && Math.random() < 0.25;
+    const overtimeMult = this.timer < 68 ? (1 + (68 - this.timer) * 0.045) : 1.0;
+    const isCrit = attacker.traits.includes('crit') && Math.random() < (attacker.frenzyTimer > 0 ? 0.45 : 0.25);
     let dmg = Math.max(1, Math.round(attacker.dmg * powerMult * overtimeMult * mult * armorMult * (isCrit ? 2.0 : 1.0)));
 
-    // Energy Shield absorption!
     if ((target.shieldHp || 0) > 0) {
       const absorbed = Math.min(target.shieldHp, dmg);
       target.shieldHp -= absorbed;
       dmg -= absorbed;
-      if (lanePlayer.isHuman && absorbed > 0 && lanePlayer.floatTexts.length < 26 && Math.random() < 0.4) {
+      if (lanePlayer.isHuman && absorbed > 0 && lanePlayer.floatTexts.length < 26 && Math.random() < 0.35) {
         this._addFloat(lanePlayer, target.x, target.y - 16, `🛡️ 格挡`, '#fde047', false);
       }
     }
 
     target.hp -= dmg;
-    target.hitFlash = 0.12;
+    target.hitFlash = 0.13;
+    target.lastAttacker = attacker;
     target.energy = Math.min(target.maxEnergy, (target.energy || 0) + 9);
+    this._recordDamage(lanePlayer, attacker, dmg);
 
-    // Physical knockback jolt
     const kdx = target.x - attacker.x;
     const kdy = target.y - attacker.y;
     const kd = Math.max(1, Math.hypot(kdx, kdy));
-    target.knockX = (kdx / kd) * (isUlt || isCrit || mult >= 2 ? 10 : 4.5);
-    target.knockY = (kdy / kd) * (isUlt || isCrit || mult >= 2 ? 8 : 3.5);
+    target.knockX = (kdx / kd) * (isUlt || isCrit || mult >= 2 ? 11 : 4.5);
+    target.knockY = (kdy / kd) * (isUlt || isCrit || mult >= 2 ? 8.5 : 3.5);
 
-    // === REACTIVE DEFENDER SKILLS (Triggered when target gets hit!) ===
-    // 1. ❄️ 霜翼冰凰 / 寒霜晶卫 REACTIVE COUNTER-FREEZE ("对面来打的时候会冻住一下"!)
+    // Reactive defender skills
     if ((target.skillId === 'phoenix_freeze' || target.skillId === 'counter_freeze') && attacker.hp > 0) {
       const freezeDur = target.skillId === 'phoenix_freeze' ? 1.65 : 1.3;
       const froze = this._applySolidFreeze(lanePlayer, attacker, freezeDur);
@@ -1579,39 +2094,43 @@ export class GameSimulation {
       }
     }
 
-    // 2. 🌿 荆棘树卫 / 熔岩魔怪 THORNS REFLECT DAMAGE!
     if (target.traits.includes('thorns') && attacker.hp > 0 && kd < 95) {
       const refDmg = Math.max(3, Math.round(dmg * 0.25));
       attacker.hp -= refDmg;
       attacker.hitFlash = 0.08;
+      attacker.lastAttacker = target;
       if (target.skillId === 'lava_pool') attacker.burnTimer = Math.max(attacker.burnTimer, 1.5);
       pushVfx(lanePlayer, { kind: 'spark', x: attacker.x, y: attacker.y - 6, vx: -kdx * 0.5, vy: -45, color: target.school === 'fire' ? '#ff6b2b' : '#4ade80', r: 3.5, life: 0.25, maxLife: 0.25 });
     }
 
-    // === ATTACKER ELEMENTAL STATUS EFFECTS ===
+    // Status effects
     if (school === 'ice') {
       target.slowTimer = Math.max(target.slowTimer, isUlt ? 3.2 : 2.1);
-      if ((attacker.skillId === 'frost_spikes' || attacker.skillId === 'phoenix_freeze') && Math.random() < 0.32) {
+      if ((attacker.skillId === 'frost_spikes' || attacker.skillId === 'phoenix_freeze') && Math.random() < 0.34) {
         this._applySolidFreeze(lanePlayer, target, 1.15);
       }
     } else if (school === 'fire' || school === 'dragon') {
-      target.burnTimer = Math.max(target.burnTimer, isUlt ? 3.0 : 2.0);
+      target.burnTimer = Math.max(target.burnTimer, isUlt ? 3.2 : 2.2);
       if (attacker.skillId === 'burn_shred') {
-        target.armorShred = Math.min(6, (target.armorShred || 0) + 1);
+        target.armorShred = Math.min(8, (target.armorShred || 0) + 1);
+      }
+    } else if (school === 'poison' || attacker.passiveId === 'plague_spread') {
+      if (attacker.passiveTier >= 1) {
+        target.poisonStacks = Math.min(5, (target.poisonStacks || 0) + 1);
+        target.armorShred = Math.min(8, (target.armorShred || 0) + 1);
       }
     } else if (school === 'lightning') {
       target.shockTimer = Math.max(target.shockTimer, isUlt ? 1.6 : 0.85);
       if (isUlt && Math.random() < 0.45) target.stunTimer = Math.max(target.stunTimer, 0.75);
-    } else if (school === 'fighter' && (isUlt || (attacker.traits.includes('stun') && Math.random() < 0.2))) {
+    } else if (school === 'fighter' && (isUlt || (attacker.traits.includes('stun') && Math.random() < 0.22))) {
       target.stunTimer = Math.max(target.stunTimer, 0.85);
     }
 
     if (!isUlt && !skipImpactFx) {
-      spawnElementalImpact(lanePlayer, target.x, target.y - 6, school, isCrit || mult >= 2 ? 1.18 : 0.85);
+      spawnElementalImpact(lanePlayer, target.x, target.y - 6, school, isCrit || mult >= 2 ? 1.2 : 0.85);
       if (lanePlayer.isHuman) sfx.elementHit(school, false);
     }
 
-    // Lifesteal for Vampire Mantis & Berserk Bear & Regen bruisers
     if ((attacker.skillId === 'leaf_vamp' || attacker.skillId === 'berserk_roar' || attacker.traits.includes('regen')) && attacker.hp > 0 && dmg > 0) {
       const ratio = attacker.skillId === 'leaf_vamp' ? 0.35 : 0.25;
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + Math.round(dmg * ratio));
@@ -1622,7 +2141,7 @@ export class GameSimulation {
         this._addFloat(lanePlayer, target.x, target.y - 16, `克制 -${dmg}!`, '#ffd98a', true);
       } else if (isCrit) {
         this._addFloat(lanePlayer, target.x, target.y - 16, `暴击 -${dmg}`, '#ff9f1c', true);
-      } else if (isUlt || Math.random() < 0.32) {
+      } else if (isUlt || Math.random() < 0.28) {
         this._addFloat(lanePlayer, target.x, target.y - 10, `-${dmg}`, target.side === 'enemy' ? '#f5f8fc' : '#ff8c8c', isUlt);
       }
     }
@@ -1630,26 +2149,29 @@ export class GameSimulation {
     if (isAoe && !isUlt) {
       const targetArmy = target.side === 'ally' ? lanePlayer.clones : lanePlayer.enemies;
       for (const other of targetArmy) {
-        if (other !== target && other.hp > 0 && Math.hypot(other.x - target.x, other.y - target.y) <= 68) {
-          other.hp -= Math.round(Math.max(1, dmg) * 0.52);
+        if (other !== target && other.hp > 0 && Math.hypot(other.x - target.x, other.y - target.y) <= 72) {
+          const splash = Math.round(Math.max(1, dmg) * 0.55);
+          other.hp -= splash;
           other.hitFlash = 0.08;
+          other.lastAttacker = attacker;
+          this._recordDamage(lanePlayer, attacker, splash);
           if (school === 'ice') other.slowTimer = Math.max(other.slowTimer, 1.6);
-          if (school === 'fire' || school === 'dragon') other.burnTimer = Math.max(other.burnTimer, 1.6);
+          if (school === 'fire' || school === 'dragon') other.burnTimer = Math.max(other.burnTimer, 1.8);
           if (school === 'lightning') other.shockTimer = Math.max(other.shockTimer, 0.8);
         }
       }
     }
   }
 
-  _cleanupDead(lanePlayer, myArmy, foes) {
+  _cleanupDead(lanePlayer, myArmy, foes, side) {
     for (let i = myArmy.length - 1; i >= 0; i--) {
       const u = myArmy[i];
       if (u.hp > 0) continue;
       if (!u.leaked) {
-        // Revive trait (Thorn Ent / Flame Phoenix / Verdant Lord!)
+        // 1. Revive trait
         if (u.traits.includes('revive') && !u.revived) {
           u.revived = true;
-          u.hp = Math.round(u.maxHp * 0.68);
+          u.hp = Math.round(u.maxHp * 0.7);
           u.freezeTimer = 0;
           u.stunTimer = 0;
           pushVfx(lanePlayer, { kind: 'pillar', x: u.x, y: u.y, color: '#7ef2a6', width: 32, life: 0.45, maxLife: 0.45 });
@@ -1657,16 +2179,103 @@ export class GameSimulation {
           this._addFloat(lanePlayer, u.x, u.y - 18, '✦ 涅槃重生!', '#7ef2a6', true);
           continue;
         }
-        // Self-Destruct Supernova on death (Volt Orb / Plasma Mine / Quake Colossus!)
+
+        const killer = u.lastAttacker;
+        const uDef = UNITS[u.typeId];
+
+        // 2. Live Kill Bounty Gold for enemy kills!
+        if (side === 'enemy' && uDef) {
+          this._recordKill(lanePlayer, killer);
+          const cap = 160 + this.wave * 40;
+          if (lanePlayer.waveBountyEarned < cap) {
+            const bounty = uDef.isMega ? 25 : (uDef.isMaxNormal ? 12 : (uDef.stage >= 2 ? 6 : 3));
+            lanePlayer.gold += bounty;
+            lanePlayer.waveBountyEarned += bounty;
+            if (lanePlayer.isHuman) {
+              if (lanePlayer.floatTexts.length < 28 && (bounty >= 6 || Math.random() < 0.42)) {
+                this._addFloat(lanePlayer, u.x, u.y - 20, `+${bounty}G`, '#ffe082', bounty >= 12);
+              }
+              if (Math.random() < 0.35) sfx.coin();
+            }
+          }
+        }
+
+        // 3. Killer Awakened Passive Reactions (Kill Frenzy, MEGA Burn Chain, Plague Spread, Ice Shatter!)
+        if (killer && killer.hp > 0 && killer.passiveTier >= 1) {
+          // ⚔ Blade Frenzy: Kill resets attack cooldown + bursts AoE cleave!
+          if (killer.passiveId === 'blade_frenzy') {
+            killer.atkTimer = Math.min(killer.atkTimer, 0.06);
+            killer.energy = Math.min(killer.maxEnergy, (killer.energy || 0) + 28);
+            killer.frenzyTimer = 2.6;
+            killer.passiveFlash = 1.0;
+            const cleaveR = 72 + killer.passiveTier * 18;
+            pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: cleaveR, color: '#fb7185', life: 0.3, maxLife: 0.3, lineWidth: 2.6 });
+            for (const other of myArmy) {
+              if (other !== u && other.hp > 0 && Math.hypot(other.x - u.x, other.y - u.y) <= cleaveR) {
+                const cDmg = Math.round(killer.dmg * (0.45 + killer.passiveTier * 0.15));
+                other.hp -= cDmg;
+                other.hitFlash = 0.09;
+                other.lastAttacker = killer;
+                this._recordDamage(lanePlayer, killer, cDmg);
+              }
+            }
+          }
+          // 🔥 MEGA Global Burn Death Explosion!
+          if (killer.passiveId === 'global_burn' && killer.passiveTier >= 3 && u.burnTimer > 0) {
+            const bRad = 96;
+            pushVfx(lanePlayer, { kind: 'fire_burst', x: u.x, y: u.y, r: bRad, life: 0.36, maxLife: 0.36 });
+            for (const other of myArmy) {
+              if (other !== u && other.hp > 0 && Math.hypot(other.x - u.x, other.y - u.y) <= bRad) {
+                const eDmg = Math.round(killer.dmg * 0.55);
+                other.hp -= eDmg;
+                other.burnTimer = Math.max(other.burnTimer, 2.5);
+                other.lastAttacker = killer;
+                this._recordDamage(lanePlayer, killer, eDmg);
+              }
+            }
+          }
+        }
+
+        // ☠ Plague Spread Death Nova (any poisoned unit erupts & infects neighbors!)
+        if ((u.poisonStacks || 0) > 0) {
+          const pRad = 92;
+          pushVfx(lanePlayer, { kind: 'poison_cloud', x: u.x, y: u.y, r: pRad, life: 0.55, maxLife: 0.55 });
+          for (const other of myArmy) {
+            if (other !== u && other.hp > 0 && Math.hypot(other.x - u.x, other.y - u.y) <= pRad) {
+              const pBlast = Math.max(18, Math.round(u.maxHp * 0.24));
+              other.hp -= pBlast;
+              other.poisonStacks = Math.min(5, (other.poisonStacks || 0) + 2);
+              other.lastAttacker = killer;
+              this._recordDamage(lanePlayer, killer, pBlast);
+            }
+          }
+        }
+
+        // ❄️ Ice Shatter Explosion on frozen death!
+        if ((u.freezeTimer || 0) > 0 && foes.some(f => f.hp > 0 && f.passiveId === 'frost_aura' && f.passiveTier >= 2)) {
+          const sRad = 90;
+          spawnFreezeSnap(lanePlayer, u.x, u.y, 1.3);
+          for (const other of myArmy) {
+            if (other !== u && other.hp > 0 && Math.hypot(other.x - u.x, other.y - u.y) <= sRad) {
+              const sBlast = Math.max(20, Math.round(u.maxHp * 0.22));
+              other.hp -= sBlast;
+              other.slowTimer = Math.max(other.slowTimer, 2.0);
+              other.lastAttacker = killer;
+              this._recordDamage(lanePlayer, killer, sBlast);
+            }
+          }
+        }
+
+        // 4. Self-Destruct Supernova
         if (u.traits.includes('explode')) {
           const blastDmg = Math.round(u.maxHp * 0.48 + u.dmg * 4.5);
-          const nearFoes = foes.filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= 116);
-          pushVfx(lanePlayer, { kind: 'scorch', x: u.x, y: u.y + 8, r: 78, color: '#ff551a', life: 2.0, maxLife: 2.0 });
-          pushVfx(lanePlayer, { kind: 'ground_crack', x: u.x, y: u.y + 8, r: 74, seed: Math.random() * 10, life: 1.9, maxLife: 1.9 });
-          pushVfx(lanePlayer, { kind: 'fire_burst', x: u.x, y: u.y, r: 105, life: 0.5, maxLife: 0.5 });
-          pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: 118, color: '#ff6b35', life: 0.52, maxLife: 0.52, lineWidth: 5 });
+          const nearFoes = foes.filter(f => f.hp > 0 && Math.hypot(f.x - u.x, f.y - u.y) <= 122);
+          pushVfx(lanePlayer, { kind: 'scorch', x: u.x, y: u.y + 8, r: 80, color: '#ff551a', life: 2.0, maxLife: 2.0 });
+          pushVfx(lanePlayer, { kind: 'ground_crack', x: u.x, y: u.y + 8, r: 76, seed: Math.random() * 10, life: 1.9, maxLife: 1.9 });
+          pushVfx(lanePlayer, { kind: 'fire_burst', x: u.x, y: u.y, r: 108, life: 0.5, maxLife: 0.5 });
+          pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: 122, color: '#ff6b35', life: 0.52, maxLife: 0.52, lineWidth: 5 });
           if (u.school === 'lightning') {
-            spawnTeslaSpray(lanePlayer, u.x, u.y, nearFoes.slice(0, 6), 120, true);
+            spawnTeslaSpray(lanePlayer, u.x, u.y, nearFoes.slice(0, 6), 124, true);
           }
           this._spawnSparks(lanePlayer, u.x, u.y, '#ffe066', 14);
           if (lanePlayer.isHuman) {
@@ -1678,13 +2287,15 @@ export class GameSimulation {
             f.hp -= blastDmg;
             f.hitFlash = 0.16;
             f.stunTimer = Math.max(f.stunTimer, 0.85);
+            f.lastAttacker = u;
+            this._recordDamage(lanePlayer, u, blastDmg);
           }
         } else if ((u.freezeTimer || 0) > 0 || (u.slowTimer || 0) > 0) {
-          spawnFreezeSnap(lanePlayer, u.x, u.y - 6, 1.2);
+          spawnFreezeSnap(lanePlayer, u.x, u.y - 6, 1.15);
         } else if ((u.burnTimer || 0) > 0) {
           spawnElementalImpact(lanePlayer, u.x, u.y - 6, 'fire', 1.15);
-        } else if (lanePlayer.vfx.length < 105) {
-          const dEl = ELEMENTS[UNITS[u.typeId]?.def] || ELEMENTS.normal;
+        } else if (lanePlayer.vfx.length < 110) {
+          const dEl = ELEMENTS[uDef?.def] || ELEMENTS.normal;
           pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: 28, color: dEl.color, life: 0.28, maxLife: 0.28, lineWidth: 2 });
           this._spawnSparks(lanePlayer, u.x, u.y - 6, dEl.color, 5);
         }
@@ -1694,6 +2305,23 @@ export class GameSimulation {
   }
 
   _endWaveBattle() {
+    // Compute Human Wave MVP before clearing stats!
+    let mvpText = '';
+    let bestName = null;
+    let bestScore = 0;
+    let bestStat = null;
+    for (const [name, st] of this.human.waveStats.entries()) {
+      const score = st.dmg + st.kills * 180;
+      if (score > bestScore) {
+        bestScore = score;
+        bestName = name;
+        bestStat = st;
+      }
+    }
+    if (bestName && bestStat) {
+      mvpText = ` · 🏆 MVP【${bestName}】${bestStat.kills}杀/${bestStat.dmg.toLocaleString()}伤`;
+    }
+
     for (const p of this.players) {
       if (p.dead) continue;
       p.clones = [];
@@ -1713,7 +2341,7 @@ export class GameSimulation {
 
       while (p.pendingRelicUnits.length > 0) {
         const rid = p.pendingRelicUnits.shift();
-        this._addOwnedUnit(p, rid, UNITS[rid]?.catchCost || 60);
+        this._addOwnedUnit(p, rid, UNITS[rid]?.catchCost || 25);
       }
 
       const underCap = this.wave <= this.incomeCapWave;
@@ -1722,7 +2350,7 @@ export class GameSimulation {
       p.gold += interest;
       if (p.isHuman) this.totalInterestEarned += interest;
 
-      this._spawnWildsForPlayer(p, 3, false);
+      this._spawnWildsForPlayer(p, 4, false);
     }
 
     const alivePlayers = this.players.filter(p => !p.dead);
@@ -1749,35 +2377,42 @@ export class GameSimulation {
     }
 
     const incomeMsg = this.wave - 1 <= this.incomeCapWave
-      ? `收入 +${this.config.income * (this.wave - 1)}G`
-      : `已过${this.incomeCapWave}波停薪`;
-    this._broadcast(`✔ 第 ${this.wave - 1} 波结算完成！${incomeMsg} · 野生区 +3 新灵兽 · 备战 ${this.wavePrepSec} 秒`);
+      ? `+${this.config.income * (this.wave - 1)}G`
+      : `停薪期`;
+    this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 野生+4${mvpText}`);
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('prep');
     if (this.cb.onHudDirty) this.cb.onHudDirty();
   }
 
+  // PC-paced AI progression:
+  // Wave 1-2: large swarms of Lv.1s + 1-2 awakened carries (so player's Fire Spirit / AoE passives feel AMAZING!)
+  // Wave 3-5: solid Stage 2 & Lv.100 MAX armies
+  // Wave 6+: AI begins strictly-maxed MEGA Evolutions for thrilling late-game clashes!
   _runAIPrep(p, isOpening) {
-    if (p.harvesters < 3 && p.gold >= 1600 && Math.random() < 0.4) {
-      p.gold -= 500;
+    if (p.harvesters < 3 && p.gold >= 1400 && Math.random() < 0.35) {
+      p.gold -= 400;
       p.harvesters++;
     }
-    if (p.berry >= 600) {
+    if (p.berry >= 450) {
       const el = p.finders[0] === 'random' ? ELEMENT_CYCLE[p.idx % 7] : p.finders[0];
       const tKey = ['hp', 'aspd', 'armor'][randInt(0, 2)];
-      if (p.tech[el][tKey] < 4) {
-        p.berry -= 600;
+      if (p.tech[el][tKey] < 5) {
+        p.berry -= 450;
         p.tech[el][tKey]++;
       }
     }
 
-    const targetCount = Math.min(26, isOpening ? randInt(7, 11) : Math.min(24, 7 + Math.floor(this.wave * 0.9)));
+    // Catch a rich pack of cheap wilds right away!
+    const targetCount = Math.min(28, isOpening ? randInt(12, 16) : Math.min(26, 12 + Math.floor(this.wave * 1.1)));
     let safety = 0;
-    while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 20) {
+    while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 24) {
       safety++;
       const pickIdx = p.wilds.findIndex(w => {
         const d = UNITS[w.typeId];
-        return d && p.gold >= d.catchCost && (!d.legendary || !p.hasLegendary);
+        if (!d) return false;
+        if (d.legendary && (p.hasLegendary || isOpening)) return false; // Keep Wave 1 fair & fun!
+        return p.gold >= d.catchCost;
       });
       if (pickIdx < 0) break;
       const w = p.wilds[pickIdx];
@@ -1790,10 +2425,10 @@ export class GameSimulation {
       }
     }
 
-    if (this.config.trade && this.tradeOffers.length > 0) {
+    if (this.config.trade && this.tradeOffers.length > 0 && !isOpening) {
       for (const offer of this.tradeOffers) {
         const m = this.findTradeMatch(p, offer.give);
-        if (m && UNITS[offer.getId]) {
+        if (m && UNITS[offer.getId] && !UNITS[offer.getId].isMega) {
           m.typeId = offer.getId;
           m.maxHp = this._calcMaxHp(p, UNITS[offer.getId]);
           m.hp = m.maxHp;
@@ -1801,16 +2436,21 @@ export class GameSimulation {
       }
     }
 
-    const reserve = Math.floor(p.gold * 0.18);
+    // Wave-scaled upgrade cap so early waves have awesome Lv.1 small fry to burn, while mid/late waves ramp hard!
+    const maxEvoOps = isOpening ? randInt(1, 2) : Math.min(14, 2 + Math.floor(this.wave * 1.2));
+    const maxAllowedStage = this.wave <= 2 ? 2 : 3;
+    const reserve = Math.floor(p.gold * (isOpening ? 0.45 : 0.16));
+
     let evoGuard = 0;
-    while (p.gold > reserve && evoGuard < 18) {
+    while (p.gold > reserve && evoGuard < maxEvoOps) {
       evoGuard++;
       const upgradable = p.owned
         .map(u => {
           const d = UNITS[u.typeId];
           const nid = d?.next?.[0];
           const nd = nid ? UNITS[nid] : null;
-          return nd && p.gold - nd.cost >= reserve ? { u, nid, nd } : null;
+          if (!nd || nd.isMega || nd.stage > maxAllowedStage) return null;
+          return p.gold - nd.cost >= reserve ? { u, nid, nd } : null;
         })
         .filter(Boolean)
         .sort((a, b) => a.nd.cost - b.nd.cost);
@@ -1822,6 +2462,25 @@ export class GameSimulation {
       pick.u.maxHp = this._calcMaxHp(p, pick.nd);
       pick.u.hp = pick.u.maxHp;
     }
+
+    // From Wave 5+, AI can strictly MEGA evolve units that have ALREADY reached Lv.100 MAX!
+    if (this.wave >= 5) {
+      const megaCandidates = p.owned.filter(u => {
+        const d = UNITS[u.typeId];
+        return d?.isMaxNormal && d.megaId && UNITS[d.megaId] && p.gold >= UNITS[d.megaId].cost + 200;
+      });
+      if (megaCandidates.length > 0 && Math.random() < 0.55) {
+        const u = megaCandidates[0];
+        const md = UNITS[UNITS[u.typeId].megaId];
+        p.gold -= md.cost;
+        u.invested += md.cost;
+        u.typeId = md.id;
+        u.maxHp = this._calcMaxHp(p, md);
+        u.hp = u.maxHp;
+      }
+    }
+
+    this._tidyFormationQuiet(p);
   }
 
   _addFloat(player, x, y, text, color, big = false) {
