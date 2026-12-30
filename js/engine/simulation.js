@@ -1241,6 +1241,7 @@ export class GameSimulation {
         this._spawnInvadingBossForPlayer(p, b);
       }
       if (this.cb.onShake) this.cb.onShake(8);
+      sfx.bossWarning();
       this._broadcast(`☠ 第${this.wave}波魔窟降临！中央法阵【${b.title}】(HP ${b.maxHp.toLocaleString()}) 杀入全部存活玩家战场，突防扣 ${b.leakLives} 命！`);
     } else if (this.config.mode === 'survival') {
       const waveIdx = Math.min(SURVIVAL_WAVES.length - 1, this.wave - 1);
@@ -1573,8 +1574,11 @@ export class GameSimulation {
         }
       }
       pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: 195, color: '#38bdf8', life: 0.42, maxLife: 0.42, lineWidth: 2.2 });
-      if (lanePlayer.isHuman && u.side === 'ally' && lanePlayer.floatTexts.length < 24) {
-        this._addFloat(lanePlayer, u.x, u.y - 24, `💨 全员攻速+${Math.round(hasteAmt * 100)}% (3s)`, '#7dd3fc', false);
+      if (lanePlayer.isHuman && u.side === 'ally') {
+        sfx.hasteHorn();
+        if (lanePlayer.floatTexts.length < 24) {
+          this._addFloat(lanePlayer, u.x, u.y - 24, `💨 全员攻速+${Math.round(hasteAmt * 100)}% (3s)`, '#7dd3fc', false);
+        }
       }
       return;
     }
@@ -1593,6 +1597,7 @@ export class GameSimulation {
         tgt.hp = Math.min(tgt.maxHp, tgt.hp + healAmt);
         pushVfx(lanePlayer, { kind: 'heal_beam', x: u.x, y: u.y - 10, x2: tgt.x, y2: tgt.y - 8, life: 0.34, maxLife: 0.34 });
         pushVfx(lanePlayer, { kind: 'heal_plus', x: tgt.x, y: tgt.y - 14, vy: -28, life: 0.42, maxLife: 0.42 });
+        if (lanePlayer.isHuman && u.side === 'ally') sfx.healChime();
       }
       return;
     }
@@ -1761,6 +1766,7 @@ export class GameSimulation {
       u.passiveTimer = tier >= 3 ? 1.4 : (tier === 2 ? 1.75 : 2.2);
       u.passiveFlash = 1.0;
       const rad = tier >= 3 ? 210 : (tier === 2 ? 165 : 130);
+      if (lanePlayer.isHuman && u.side === 'ally') sfx.healChime();
       pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: rad, color: '#4ade80', life: 0.42, maxLife: 0.42, lineWidth: 2.8 });
       for (const a of myArmy) {
         if (a.hp > 0 && a.hp < a.maxHp && Math.hypot(a.x - u.x, a.y - u.y) <= rad) {
@@ -1922,11 +1928,13 @@ export class GameSimulation {
     if (u.range >= 65) {
       u.lungeX = -nx * 5;
       u.lungeY = -ny * 5;
+      const pan = Math.max(-0.65, Math.min(0.65, (u.x - 300) / 240));
       if (school === 'lightning') {
         pushVfx(lanePlayer, { kind: 'lightning', x: u.x, y: u.y - 12, x2: nearest.x, y2: nearest.y - 8, color: '#ffe14d', life: 0.22, maxLife: 0.22 });
         this._applyHit(lanePlayer, u, nearest, u.traits.includes('aoe'), false);
       } else {
         const spd = school === 'ice' ? 370 : 335;
+        if (lanePlayer.isHuman) sfx.rangedCast(school, pan);
         lanePlayer.projectiles.push({
           x: u.x + nx * 14, y: u.y - 8 + ny * 10,
           vx: nx * spd, vy: ny * spd,
@@ -1938,6 +1946,8 @@ export class GameSimulation {
     } else {
       u.lungeX = nx * 18;
       u.lungeY = ny * 15;
+      const pan = Math.max(-0.65, Math.min(0.65, (nearest.x - 300) / 240));
+      if (lanePlayer.isHuman) sfx.meleeSlash(def.isMega || def.legendary || def.row === 'front', pan);
       if (school === 'psychic' || school === 'poison') {
         pushVfx(lanePlayer, { kind: 'shadow_claw', x: nearest.x, y: nearest.y - 8, angle: Math.atan2(ny, nx), color: style.main, life: 0.24, maxLife: 0.24 });
       } else {
@@ -1962,7 +1972,8 @@ export class GameSimulation {
     pushVfx(lanePlayer, { kind: 'cast_sigil', x: u.x, y: u.y + 8, r: def.isMega ? 54 : (def.legendary ? 46 : 32), color: def.isMega ? '#ffe066' : style.main, life: 0.48, maxLife: 0.48 });
 
     if (lanePlayer.isHuman) {
-      sfx.elementHit(school, true);
+      const ultPan = Math.max(-0.65, Math.min(0.65, (u.x - 300) / 240));
+      sfx.elementHit(school, true, ultPan);
       if ((u.side === 'ally' || def.legendary || def.isMega || u.isPlazaBoss) && lanePlayer.floatTexts.length < 24) {
         this._addFloat(lanePlayer, u.x, u.y - 28, `${def.isMega ? '🌟' : '✦'} ${def.skillName}`, def.isMega ? '#ffe066' : style.hi, true);
       }
@@ -2047,6 +2058,7 @@ export class GameSimulation {
         .filter(a => a.hp > 0)
         .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))
         .slice(0, def.isMega ? 6 : (sk === 'forest_sanctuary' ? 5 : 3));
+      if (lanePlayer.isHuman && wounded.length > 0) sfx.healChime();
       for (const a of wounded) {
         const healAmt = Math.round((u.dmg * 1.65 + a.maxHp * 0.09) * (this.timer < 62 ? 0.5 : 1));
         a.hp = Math.min(a.maxHp, a.hp + healAmt);
@@ -2226,12 +2238,16 @@ export class GameSimulation {
       target.armorShred = Math.min(8, Math.max(target.armorShred || 0, maxSunder));
     }
 
+    const hitPan = Math.max(-0.65, Math.min(0.65, (target.x - 300) / 240));
     if ((target.shieldHp || 0) > 0) {
       const absorbed = Math.min(target.shieldHp, dmg);
       target.shieldHp -= absorbed;
       dmg -= absorbed;
-      if (lanePlayer.isHuman && absorbed > 0 && lanePlayer.floatTexts.length < 26 && Math.random() < 0.35) {
-        this._addFloat(lanePlayer, target.x, target.y - 16, `🛡️ 格挡`, '#fde047', false);
+      if (lanePlayer.isHuman && absorbed > 0) {
+        sfx.shieldBlock(hitPan);
+        if (lanePlayer.floatTexts.length < 26 && Math.random() < 0.35) {
+          this._addFloat(lanePlayer, target.x, target.y - 16, `🛡️ 格挡`, '#fde047', false);
+        }
       }
     }
 
@@ -2288,7 +2304,10 @@ export class GameSimulation {
 
     if (!isUlt && !skipImpactFx) {
       spawnElementalImpact(lanePlayer, target.x, target.y - 6, school, isCrit || mult >= 2 ? 1.2 : 0.85);
-      if (lanePlayer.isHuman) sfx.elementHit(school, false);
+      if (lanePlayer.isHuman) {
+        if (isCrit || mult >= 2.0) sfx.critHit(mult >= 2.0, hitPan);
+        else sfx.elementHit(school, false, hitPan);
+      }
     }
 
     if ((attacker.skillId === 'leaf_vamp' || attacker.skillId === 'berserk_roar' || attacker.traits.includes('regen')) && attacker.hp > 0 && dmg > 0) {
@@ -2350,7 +2369,8 @@ export class GameSimulation {
             spawnMegaBurst(lanePlayer, u.x, u.y);
             if (lanePlayer.isHuman) {
               this.bossesSlain++;
-              sfx.megaEvolve();
+              const deathPan = Math.max(-0.65, Math.min(0.65, (u.x - 300) / 240));
+              sfx.unitDefeat(true, deathPan);
               if (this.cb.onShake) this.cb.onShake(9);
               let bonusStr = '';
               if ((u.bossTier || 1) % 2 === 0) {
@@ -2365,6 +2385,9 @@ export class GameSimulation {
             }
           } else {
             const cap = 110 + this.wave * 28;
+            if (lanePlayer.isHuman) {
+              sfx.unitDefeat(false, Math.max(-0.65, Math.min(0.65, (u.x - 300) / 240)));
+            }
             if (lanePlayer.waveBountyEarned < cap) {
               const bounty = uDef.isMega ? 20 : (uDef.isMaxNormal ? 10 : (uDef.stage >= 2 ? 5 : 2));
               lanePlayer.gold += bounty;
@@ -2450,7 +2473,7 @@ export class GameSimulation {
           if (u.school === 'lightning') spawnTeslaSpray(lanePlayer, u.x, u.y, nearFoes.slice(0, 6), 124, true);
           this._spawnSparks(lanePlayer, u.x, u.y, '#ffe066', 14);
           if (lanePlayer.isHuman) {
-            sfx.boom();
+            sfx.boom(Math.max(-0.65, Math.min(0.65, (u.x - 300) / 240)));
             if (this.cb.onShake) this.cb.onShake(10);
             this._addFloat(lanePlayer, u.x, u.y - 24, `💥 核爆 -${blastDmg}`, '#ff7847', true);
           }
@@ -2528,11 +2551,13 @@ export class GameSimulation {
     const alivePlayers = this.players.filter(p => !p.dead);
     if (this.human.dead) {
       this.phase = 'gameover';
+      sfx.defeatToll();
       if (this.cb.onGameOver) this.cb.onGameOver(false, alivePlayers.length + 1);
       return;
     }
     if (this.config.mode !== 'survival' && alivePlayers.length <= 1) {
       this.phase = 'gameover';
+      sfx.victoryFanfare();
       if (this.cb.onGameOver) this.cb.onGameOver(true, 1);
       return;
     }

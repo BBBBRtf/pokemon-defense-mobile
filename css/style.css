@@ -2347,258 +2347,344 @@ html, body {
   }
 }
 
-/* 5. Compact Landscape Phone Battle Mode (Right Command Rail for Maximum Arena Height!) */
-@media (orientation: landscape) and (max-height: 540px) {
-  #game-screen {
-    grid-template-rows: auto minmax(0, 1fr);
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "topbar topbar"
-      "stage dock";
+/* 5. SHARED FULL-BLEED FLOATING LANDSCAPE ARCHITECTURE (iPhone Landscape + iPad Landscape + Desktop) */
+@media (orientation: landscape) {
+  #game-screen.active {
+    display: block;
   }
 
+  /* 100% Edge-to-Edge Live World Canvas (ZERO opaque bars or dead safe-area walls!) */
+  .battle-stage {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* Top-Center Floating Carved Obsidian-Gold Crest Plaque (Single Row!) */
   .battle-topbar {
-    padding:
-      max(4px, var(--safe-top))
-      calc(10px + var(--safe-right))
-      4px
-      calc(10px + var(--safe-left));
-    column-gap: 8px;
+    position: absolute;
+    top: var(--safe-top);
+    left: 50%;
+    transform: translateX(-50%);
+    width: auto;
+    max-width: calc(100dvw - 180px - var(--safe-left) - var(--safe-right));
+    padding: 5px 12px 6px;
+    border-radius: 0 0 16px 16px;
+    border: 1.5px solid rgba(214, 170, 86, 0.68);
+    border-top: none;
+    background: linear-gradient(180deg, rgba(26, 30, 42, 0.90) 0%, rgba(12, 14, 21, 0.95) 100%);
+    backdrop-filter: blur(12px);
+    box-shadow:
+      inset 0 -1px 0 rgba(255, 236, 182, 0.18),
+      0 8px 26px rgba(0, 0, 0, 0.72);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    z-index: 26;
   }
-  .wave-chip { padding: 3px 8px; }
-  .wc-wave, .wc-timer { font-size: 11.5px; }
-  .skip-wave-btn { padding: 4px 8px; font-size: 10.5px; }
-  .stat-badge { padding: 3px 8px; font-size: 11.5px; }
-  .top-mini-btn { height: 28px; min-width: 30px; font-size: 10.5px; }
+  .bt-center {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
 
+  /* Top-Left & Top-Right Crests sit on the EXACT SAME top row (ZERO double-stacking over P1!) */
   .stage-corner-left {
-    top: 6px;
-    left: calc(8px + var(--safe-left));
+    top: max(6px, var(--safe-top));
+    left: max(10px, var(--safe-left));
     flex-direction: row;
     align-items: center;
+    z-index: 26;
   }
   .stage-corner-right {
-    top: 6px;
-    right: 8px;
+    top: max(6px, var(--safe-top));
+    right: max(10px, var(--safe-right));
     flex-direction: row;
     align-items: center;
+    z-index: 26;
   }
-  .corner-chip { padding: 4px 8px; font-size: 10.5px; }
-  .corner-stat-chip { padding: 3px 7px; font-size: 9.5px; }
 
-  /* Right-Side Forged-Gold Vertical Command Rail */
+  .broadcast-banner {
+    top: calc(44px + var(--safe-top));
+  }
+}
+
+/* Keep top row ultra-clean on phone landscape widths (hide secondary stat chip so left/center/right never collide) */
+@media (orientation: landscape) and (max-width: 980px) {
+  .corner-stat-chip {
+    display: none;
+  }
+}
+
+/* 5b. Phone Landscape (incl. iOS Safari with tab bar 844x310 & Fullscreen 844x390 / 667x375) */
+@media (orientation: landscape) and (max-height: 540px) {
+  .battle-topbar {
+    padding: 3px 8px 4px;
+    border-radius: 0 0 13px 13px;
+    gap: 5px;
+    max-width: calc(100dvw - 156px - var(--safe-left) - var(--safe-right));
+  }
+  .bt-left, .bt-center, .bt-right { gap: 4px; }
+  .wave-chip { padding: 2px 7px; gap: 4px; }
+  .wc-wave, .wc-timer { font-size: 11px; }
+  .wc-phase { font-size: 8.5px; padding: 1px 4px; }
+  .skip-wave-btn { padding: 3px 7px; font-size: 10px; }
+  .stat-badge { padding: 2px 6px; font-size: 11px; gap: 3px; }
+  .hud-svg-ico { width: 13px; height: 13px; }
+  .top-mini-btn { height: 24px; min-width: 26px; padding: 0 6px; font-size: 10px; }
+  .hud-svg-sm { width: 13px; height: 13px; }
+
+  .stage-corner-left {
+    top: max(4px, var(--safe-top));
+    left: max(8px, var(--safe-left));
+  }
+  .stage-corner-right {
+    top: max(4px, var(--safe-top));
+    right: max(8px, var(--safe-right));
+  }
+  .corner-chip {
+    padding: 4px 8px;
+    font-size: 10px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(24, 28, 40, 0.86), rgba(11, 13, 20, 0.92));
+  }
+
+  /* Floating Jewel-Like Right Medallion Capsule (NO opaque black wall, NO empty safe-area gap!) */
   .battle-bottombar {
-    width: calc(74px + var(--safe-right));
+    position: absolute;
+    top: calc(50% + 14px);
+    right: max(8px, var(--safe-right));
+    left: auto;
+    bottom: auto;
+    transform: translateY(-50%);
+    width: 54px;
     height: auto;
-    padding:
-      5px
-      calc(6px + var(--safe-right))
-      calc(5px + var(--safe-bot))
-      5px;
-    border-top: none;
-    border-left: 2px solid #c99a44;
-    background: linear-gradient(90deg, #211e28 0%, #14131a 32%, #0b0a0e 100%);
+    max-height: calc(100dvh - 44px - var(--safe-top) - var(--safe-bot));
+    padding: 5px 4px;
+    border-radius: 28px;
+    border: 1.5px solid rgba(214, 170, 86, 0.66);
+    background: linear-gradient(180deg, rgba(24, 22, 32, 0.82) 0%, rgba(11, 10, 16, 0.90) 100%);
+    backdrop-filter: blur(12px);
     box-shadow:
-      inset 1px 0 0 rgba(255, 236, 178, 0.36),
-      -8px 0 24px rgba(0, 0, 0, 0.78);
+      inset 0 1px 0 rgba(255, 236, 182, 0.30),
+      0 10px 28px rgba(0, 0, 0, 0.78);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: visible;
+    z-index: 28;
   }
   .battle-bottombar::before {
-    top: 50%;
-    left: -3px;
-    transform: translateY(-50%);
-    width: 3px;
-    height: min(170px, 54%);
-    background: linear-gradient(180deg, transparent 0%, #ffe6a1 50%, transparent 100%);
+    display: none;
   }
 
   .bottom-nav-grid,
   .bottom-nav-grid.unit-active-hide {
-    display: grid;
-    grid-template-columns: 1fr;
-    grid-template-rows: repeat(5, minmax(0, 1fr));
-    gap: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
     width: 100%;
-    height: 100%;
+    height: auto;
     max-width: none;
-    align-items: stretch;
   }
   .nav-action-btn {
-    padding: 2px;
-    gap: 2px;
-    border-radius: 9px;
+    width: 44px;
+    height: clamp(36px, 13.8dvh, 48px);
+    padding: 2px 1px;
+    gap: 1px;
+    border-radius: 14px;
+    border: 1px solid transparent;
+    background: rgba(255, 255, 255, 0.03);
+    box-shadow: none;
+  }
+  .nav-action-btn.gold-nav {
+    background: rgba(164, 114, 34, 0.16);
+    border-color: rgba(218, 174, 88, 0.35);
   }
   .nav-action-btn.dock-btn-hero {
-    height: 100%;
+    width: 46px;
+    height: clamp(40px, 15dvh, 52px);
     margin-top: 0;
-    padding-top: 2px;
-    border-radius: 10px;
+    padding: 2px 1px;
+    border-radius: 16px;
+    border: 1.5px solid #f4cf7a;
+    background:
+      radial-gradient(circle at 50% 35%, rgba(255, 204, 92, 0.28) 0%, transparent 65%),
+      linear-gradient(180deg, rgba(102, 68, 22, 0.92), rgba(40, 24, 8, 0.96));
+    box-shadow: 0 0 12px rgba(236, 174, 58, 0.30);
+  }
+  .nav-action-btn.active {
+    border-color: #ffe399;
+    background: rgba(218, 174, 88, 0.24);
+    box-shadow: inset 0 0 10px rgba(255, 218, 122, 0.25);
   }
   .dock-medallion {
-    width: 28px;
-    height: 28px;
+    width: clamp(22px, 7.6dvh, 28px);
+    height: clamp(22px, 7.6dvh, 28px);
+    padding: 1.5px;
   }
   .dock-medallion.hero-medallion {
-    width: 32px;
-    height: 32px;
+    width: clamp(26px, 8.8dvh, 33px);
+    height: clamp(26px, 8.8dvh, 33px);
+    padding: 2px;
   }
   .nab-lbl,
   .dock-btn-hero .nab-lbl {
-    font-size: 9.5px;
+    font-size: 8.5px;
     letter-spacing: 0;
+    line-height: 1;
+    max-width: 44px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .nav-badge {
-    top: 1px;
-    right: 2px;
-    font-size: 8.5px;
+    top: -1px;
+    right: -1px;
+    font-size: 8px;
     padding: 0 4px;
   }
 
-  /* Wide Floating Selected-Unit Command Bar (Zero Canvas Shift!) */
+  /* Centered Floating Selected-Unit Command Bar (Zero Canvas Shift!) */
   .unit-bar-view {
     position: fixed;
-    left: calc(8px + var(--safe-left));
-    right: calc(82px + var(--safe-right));
-    bottom: calc(8px + var(--safe-bot));
-    height: 54px;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: max(6px, var(--safe-bot));
+    width: min(560px, calc(100dvw - 140px - var(--safe-left) - var(--safe-right)));
+    height: 50px;
     max-width: none;
     margin: 0;
     padding: 4px 8px;
-    border-radius: 11px;
-    background: linear-gradient(180deg, rgba(28, 25, 34, 0.96), rgba(12, 11, 16, 0.98));
-    backdrop-filter: blur(8px);
+    border-radius: 13px;
+    background: linear-gradient(180deg, rgba(28, 25, 34, 0.94), rgba(12, 11, 16, 0.97));
+    backdrop-filter: blur(12px);
     border: 1.5px solid #d4a34a;
     box-shadow: inset 0 1px 0 rgba(255, 236, 182, 0.28), 0 10px 26px rgba(0, 0, 0, 0.88);
     z-index: 32;
   }
-  .unit-bar-view .portrait-frame.small {
-    width: 40px;
-    height: 40px;
-  }
-  .uact-btn {
-    padding: 6px 9px;
-    font-size: 10.5px;
-  }
-  .ub-close {
-    width: 30px;
-    height: 34px;
-  }
+  .unit-bar-view .portrait-frame.small { width: 38px; height: 38px; }
+  .uact-btn { padding: 5px 8px; font-size: 10px; }
+  .ub-close { width: 28px; height: 32px; }
 
-  /* Horizontal Bottom-Left Spyglass Zoom Capsule (Zero Overlap!) */
+  /* Compact Horizontal Bottom-Left Spyglass Zoom Pill */
   .zoom-controls {
-    left: calc(8px + var(--safe-left));
+    left: max(8px, var(--safe-left));
     right: auto;
-    bottom: calc(8px + var(--safe-bot));
+    bottom: max(6px, var(--safe-bot));
     flex-direction: row;
     align-items: center;
-    padding: 3px;
-    gap: 2px;
+    padding: 2px 3px;
+    gap: 1px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(22, 26, 36, 0.84), rgba(11, 13, 20, 0.90));
   }
   #game-screen.unit-selected-mode .zoom-controls {
-    bottom: calc(68px + var(--safe-bot));
+    bottom: calc(62px + var(--safe-bot));
   }
   .zoom-btn {
-    width: 30px;
-    height: 26px;
-    font-size: 13px;
+    width: 26px;
+    height: 24px;
+    font-size: 12.5px;
+    border-radius: 999px;
   }
   .zoom-btn.zoom-val {
-    width: 36px;
-    height: 26px;
+    width: 32px;
+    height: 22px;
+    font-size: 9.5px;
     border-top: none;
     border-bottom: none;
     border-left: 1px solid rgba(206, 158, 72, 0.22);
     border-right: 1px solid rgba(206, 158, 72, 0.22);
+    border-radius: 0;
   }
   .zoom-btn.zoom-world-btn {
     margin-top: 0;
     margin-left: 2px;
-    width: 34px;
-    height: 26px;
+    width: 32px;
+    height: 22px;
+    font-size: 9.5px;
+    border-radius: 999px;
   }
 
   .broadcast-banner {
-    top: 36px;
-    font-size: 10.5px;
-    padding: 4px 12px;
+    top: calc(36px + var(--safe-top));
+    font-size: 10px;
+    padding: 3px 11px;
   }
   .spectate-banner {
-    bottom: 8px;
+    bottom: max(6px, var(--safe-bot));
     padding: 4px 8px 4px 10px;
-    font-size: 10.5px;
+    font-size: 10px;
+    border-radius: 999px;
   }
   #game-screen.unit-selected-mode .spectate-banner {
-    bottom: 68px;
+    bottom: calc(62px + var(--safe-bot));
   }
 
-  /* Compact Toggleable Minimap */
+  /* Compact Toggleable Minimap (opens cleanly below top-right map button, clear of right medallion pill!) */
   .desktop-minimap-dock {
-    top: 36px;
-    right: 8px;
+    top: calc(34px + var(--safe-top));
+    right: calc(68px + var(--safe-right));
     padding: 5px;
     gap: 4px;
   }
   #minimap-canvas {
-    width: 112px;
-    height: 112px;
+    width: 108px;
+    height: 108px;
   }
   .mm-panel-head { font-size: 10px; }
   .mm-btn { padding: 3px 0; font-size: 9.5px; }
 
   /* Compact Wild Popup */
   .wild-popup {
-    width: min(272px, calc(100% - 16px));
+    width: min(268px, calc(100% - 16px));
     padding: 7px 9px;
   }
-  .wild-popup .portrait-frame.small { width: 38px; height: 38px; }
-  .wp-skill-box { margin-top: 5px; padding: 5px 7px; font-size: 10.5px; line-height: 1.35; }
-  .wp-actions { margin-top: 6px; }
-  .wp-btn { padding: 6px 5px; font-size: 11px; }
+  .wild-popup .portrait-frame.small { width: 36px; height: 36px; }
+  .wp-skill-box { margin-top: 4px; padding: 5px 7px; font-size: 10px; line-height: 1.32; }
+  .wp-actions { margin-top: 5px; }
+  .wp-btn { padding: 5px 5px; font-size: 10.5px; }
 
-  /* Right Slide-Over Tactical Drawers */
+  /* Floating Right Slide-Over Tactical Drawers */
   .game-sheet,
   .game-sheet.compact {
-    top: 38px;
-    bottom: 0;
-    right: 0;
+    top: calc(38px + var(--safe-top));
+    bottom: max(6px, var(--safe-bot));
+    right: max(8px, var(--safe-right));
     left: auto;
-    width: min(440px, 74dvw);
+    transform: none;
+    width: min(430px, 72dvw);
     max-height: none;
-    border-radius: 14px 0 0 14px;
-    border-top: none;
-    border-left: 2px solid #c99a44;
-    padding-right: var(--safe-right);
-    padding-bottom: var(--safe-bot);
+    border-radius: 15px;
+    border: 1.5px solid var(--border-gold);
+    padding-bottom: 0;
   }
   .game-sheet::before,
   .sheet-handle {
     display: none;
   }
-  .sheet-header {
-    padding: 7px 12px 8px;
-  }
-  .sheet-title { font-size: 13.5px; }
+  .sheet-header { padding: 7px 12px 8px; }
+  .sheet-title { font-size: 13px; }
 
-  /* Modals fit cleanly on 375–430px Landscape Heights */
+  /* Modals fit cleanly on 295–430px Safari Landscape Heights */
   .modal-overlay {
-    padding: 8px calc(10px + var(--safe-right)) 8px calc(10px + var(--safe-left));
+    padding: 6px calc(10px + var(--safe-right)) 6px calc(10px + var(--safe-left));
   }
   .modal-card {
     width: min(620px, 94dvw);
-    max-height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 12px);
   }
-  .rules-modal-body {
-    padding: 8px 12px 12px;
-    gap: 8px;
-  }
-  .seat-card {
-    min-block-size: 62px;
-    padding: 4px 3px;
-  }
-  .seat-badge { width: 20px; height: 20px; font-size: 9px; }
-  .seat-biome { font-size: 9.5px; }
-  .seats-loop-bar { padding: 4px; font-size: 10px; }
+  .rules-modal-body { padding: 8px 12px 10px; gap: 7px; }
+  .seat-card { min-block-size: 56px; padding: 3px 2px; }
+  .seat-badge { width: 19px; height: 19px; font-size: 8.5px; }
+  .seat-biome { font-size: 9px; }
+  .seats-loop-bar { padding: 4px; font-size: 9.5px; }
   .seat-random-btn,
-  .btn-play-main.small-cta { min-block-size: 36px; height: 36px; font-size: 13px; }
+  .btn-play-main.small-cta { min-block-size: 34px; height: 34px; font-size: 12.5px; }
   .codex-list { max-height: none; }
 }
 
@@ -2668,42 +2754,64 @@ html, body {
   .modal-card { width: min(580px, 90dvw); }
 }
 
-/* 7. iPad Landscape & Desktop Wide Mode (e.g. 1024x768, 1180x820, 1366x1024, Desktop) */
+/* 7. iPad Landscape & Desktop Wide Mode (Full-Bleed Floating Luxury Tablet HUD: 1024x768, 1180x820, 1366x1024) */
 @media (orientation: landscape) and (min-width: 740px) and (min-height: 541px) {
   .battle-topbar {
-    padding:
-      calc(7px + var(--safe-top))
-      calc(14px + var(--safe-right))
-      7px
-      calc(14px + var(--safe-left));
-    column-gap: 14px;
+    padding: 6px 16px 7px;
+    gap: 12px;
+    border-radius: 0 0 18px 18px;
   }
-  .stat-badge { padding: 5px 12px; font-size: 13px; }
-  .wave-chip { padding: 5px 12px; }
-  .wc-wave, .wc-timer { font-size: 13.5px; }
-  .skip-wave-btn { padding: 6px 12px; font-size: 12px; }
-  .top-mini-btn { height: 34px; min-width: 38px; padding: 0 11px; font-size: 12px; }
+  .stat-badge { padding: 4px 11px; font-size: 13px; }
+  .wave-chip { padding: 4px 11px; }
+  .wc-wave, .wc-timer { font-size: 13px; }
+  .skip-wave-btn { padding: 5px 11px; font-size: 12px; }
+  .top-mini-btn { height: 32px; min-width: 36px; padding: 0 10px; font-size: 12px; }
 
-  .stage-corner-left { top: 10px; left: calc(12px + var(--safe-left)); }
-  .stage-corner-right { top: 10px; right: calc(12px + var(--safe-right)); }
-  .corner-chip { padding: 6px 12px; font-size: 12px; }
-  .corner-stat-chip { padding: 5px 10px; font-size: 11px; }
+  .stage-corner-left { top: max(8px, var(--safe-top)); left: max(14px, var(--safe-left)); }
+  .stage-corner-right { top: max(8px, var(--safe-top)); right: max(14px, var(--safe-right)); }
+  .corner-chip { padding: 6px 12px; font-size: 12px; border-radius: 999px; }
+  .corner-stat-chip { padding: 5px 10px; font-size: 11px; border-radius: 999px; }
 
+  /* Centered Floating Sculpted Obsidian-Gold Tablet Command Dock */
   .battle-bottombar {
-    height: calc(80px + var(--safe-bot));
-    padding: 6px calc(14px + var(--safe-right)) calc(7px + var(--safe-bot)) calc(14px + var(--safe-left));
+    position: absolute;
+    left: 50%;
+    bottom: max(10px, var(--safe-bot));
+    transform: translateX(-50%);
+    width: min(560px, calc(100dvw - 140px));
+    height: 74px;
+    padding: 5px 10px 6px;
+    border-radius: 18px;
+    border: 1.5px solid #d4a34a;
+    background: linear-gradient(180deg, rgba(28, 25, 36, 0.88) 0%, rgba(13, 12, 18, 0.94) 100%);
+    backdrop-filter: blur(14px);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 240, 192, 0.38),
+      0 12px 34px rgba(0, 0, 0, 0.82);
+    z-index: 28;
+  }
+  #game-screen.unit-selected-mode .battle-bottombar {
+    width: min(680px, calc(100dvw - 120px));
+  }
+  .battle-bottombar::before {
+    width: min(200px, 46%);
   }
   .bottom-nav-grid {
-    max-width: 680px;
-    gap: 10px;
+    max-width: none;
+    gap: 8px;
   }
-  .dock-medallion { width: 38px; height: 38px; }
-  .dock-medallion.hero-medallion { width: 46px; height: 46px; }
-  .nab-lbl { font-size: 11px; }
+  .dock-medallion { width: 34px; height: 34px; }
+  .dock-medallion.hero-medallion { width: 42px; height: 42px; }
+  .nab-lbl { font-size: 10.5px; }
+
+  .spectate-banner {
+    bottom: calc(96px + var(--safe-bot));
+    border-radius: 999px;
+  }
 
   .zoom-controls {
-    right: calc(12px + var(--safe-right));
-    bottom: 18px;
+    right: max(14px, var(--safe-right));
+    bottom: max(14px, var(--safe-bot));
   }
   .zoom-btn { width: 36px; height: 32px; font-size: 15px; }
   .zoom-btn.zoom-world-btn { height: 29px; font-size: 10.5px; }
@@ -2712,12 +2820,13 @@ html, body {
   .game-sheet,
   .game-sheet.compact {
     left: auto;
-    right: calc(14px + var(--safe-right));
-    bottom: calc(88px + var(--safe-bot));
+    right: max(14px, var(--safe-right));
+    top: calc(52px + var(--safe-top));
+    bottom: calc(94px + var(--safe-bot));
     transform: none;
-    width: min(440px, 44dvw);
-    max-height: calc(100dvh - 150px);
-    border-radius: 14px;
+    width: min(430px, 42dvw);
+    max-height: none;
+    border-radius: 16px;
     border: 1.5px solid var(--border-gold);
     padding-bottom: 0;
   }
@@ -2731,8 +2840,8 @@ html, body {
 @media (min-width: 960px) and (min-height: 580px) and (orientation: landscape) {
   .desktop-minimap-dock {
     display: flex;
-    top: 46px;
-    right: calc(12px + var(--safe-right));
+    top: calc(48px + var(--safe-top));
+    right: max(14px, var(--safe-right));
   }
   .desktop-minimap-dock.user-collapsed {
     display: none;
@@ -2748,6 +2857,47 @@ html, body {
     min-block-size: 40px;
   }
 }
+
+/* Custom Dark-Fantasy Antique-Gold Scrollbars (drawers, codex & modals) */
+:root {
+  color-scheme: dark;
+}
+.sheet-scroll-list,
+.rules-modal-body,
+.codex-list,
+.modal-card {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 175, 55, 0.50) rgba(10, 14, 24, 0.40);
+}
+.sheet-scroll-list::-webkit-scrollbar,
+.rules-modal-body::-webkit-scrollbar,
+.codex-list::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.sheet-scroll-list::-webkit-scrollbar-track,
+.rules-modal-body::-webkit-scrollbar-track,
+.codex-list::-webkit-scrollbar-track,
+.modal-card::-webkit-scrollbar-track {
+  background: rgba(8, 12, 20, 0.55);
+  border-radius: 999px;
+}
+.sheet-scroll-list::-webkit-scrollbar-thumb,
+.rules-modal-body::-webkit-scrollbar-thumb,
+.codex-list::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, rgba(232, 196, 106, 0.72), rgba(164, 120, 42, 0.62));
+  border-radius: 999px;
+  border: 1px solid rgba(10, 14, 24, 0.65);
+}
+.sheet-scroll-list::-webkit-scrollbar-thumb:hover,
+.rules-modal-body::-webkit-scrollbar-thumb:hover,
+.codex-list::-webkit-scrollbar-thumb:hover,
+.modal-card::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, rgba(248, 214, 126, 0.88), rgba(196, 146, 56, 0.82));
+}
+
 
 
 

@@ -92,6 +92,27 @@ export class GameRenderer {
     this.shake = Math.max(this.shake, amount);
   }
 
+  _getHudInsets() {
+    if (this.isPortrait) {
+      return { top: 0, bottom: 0, left: 0, right: 0 };
+    }
+    if (this.viewH <= 540) {
+      // Phone Landscape: compact top plaque (~34px) + right floating medallion pill (~64px), open bottom
+      return { top: 36, bottom: 8, left: 12, right: 66 };
+    }
+    // iPad Landscape / Desktop: top plaque (~44px) + floating centered bottom dock (~86px)
+    return { top: 44, bottom: 86, left: 16, right: 16 };
+  }
+
+  _applyHudCenterOffset(wx, wy, scale) {
+    const ins = this._getHudInsets();
+    const s = Math.max(0.05, scale);
+    return {
+      x: wx + ((ins.right - ins.left) * 0.5) / s,
+      y: wy + ((ins.bottom - ins.top) * 0.5) / s,
+    };
+  }
+
   resize() {
     const parent = this.canvas.parentElement;
     if (!parent) return;
@@ -117,28 +138,44 @@ export class GameRenderer {
     this.canvas.height = Math.max(1, Math.floor(rh * this.dpr));
     this.isPortrait = rw / rh < 1.05;
 
-    // Exact reference scales for Full World (all 10 arenas + Plaza), Single Lane, and Central Plaza
-    this.fullWorldScale = Math.min((rw - 12) / WORLD_W, (rh - 12) / WORLD_H);
-    this.laneFitScale = Math.min(rw / (LANE_W + 16), rh / (LANE_H + 14));
+    const ins = this._getHudInsets();
+    const usableW = Math.max(160, rw - ins.left - ins.right);
+    const usableH = Math.max(120, rh - ins.top - ins.bottom);
+
+    // Exact reference scales inside the clear playable HUD safe band
+    this.fullWorldScale = Math.min((usableW - 12) / WORLD_W, (usableH - 12) / WORLD_H);
+    this.laneFitScale = Math.min(usableW / (LANE_W + 14), usableH / (LANE_H + 10));
     // Fits Hexagram + ALL 7 MEGA Pedestals (x = PLAZA_CORE_RECT.x + 255 .. + 1235 -> ~990px wide, 680px tall)
-    this.plazaFitScale = Math.min(rw / 1015, rh / 695);
+    this.plazaFitScale = Math.min(usableW / 1015, usableH / 695);
 
     this.minScale = this.fullWorldScale * 0.94;
-    this.maxScale = Math.max(this.laneFitScale * 2.5, 1.55);
+    this.maxScale = Math.max(this.laneFitScale * 2.6, 1.55);
 
     if (!this._initializedCamera) {
       this._initializedCamera = true;
-      this.camX = LANE_RECTS[0].cx;
-      this.camY = LANE_RECTS[0].cy;
       this.camScale = this.laneFitScale;
+      const c = this._applyHudCenterOffset(LANE_RECTS[0].cx, LANE_RECTS[0].cy, this.camScale);
+      this.camX = c.x;
+      this.camY = c.y;
     } else if (prevWasOverview) {
-      this.camX = WORLD_W * 0.5;
-      this.camY = WORLD_H * 0.5;
       this.camScale = this.fullWorldScale;
+      const c = this._applyHudCenterOffset(WORLD_W * 0.5, WORLD_H * 0.5, this.camScale);
+      this.camX = c.x;
+      this.camY = c.y;
     } else if (prevFocus && prevFocus.mode === 'plaza' && prevPlazaRatio >= 0.8 && prevPlazaRatio <= 1.3) {
       this.camScale = prevPlazaRatio * this.plazaFitScale;
+      const c = this._applyHudCenterOffset(PLAZA_CORE_RECT.x + 742, PLAZA_CORE_RECT.y + PLAZA_CORE_RECT.h * 0.5, this.camScale);
+      this.camX = c.x;
+      this.camY = c.y;
     } else {
       this.camScale = prevLaneRatio * this.laneFitScale;
+      // Keep focused lane optically centered across portrait <-> landscape rotations!
+      if (this._intendedFocus && this._intendedFocus.mode === 'lane') {
+        const r = LANE_RECTS[this._intendedFocus.laneIdx] || LANE_RECTS[0];
+        const c = this._applyHudCenterOffset(r.cx, r.cy, this.camScale);
+        this.camX = c.x;
+        this.camY = c.y;
+      }
     }
 
     if (this.glideTarget && prevGlideRatio !== null) {
@@ -150,21 +187,27 @@ export class GameRenderer {
 
   _clampCamera() {
     this.camScale = Math.max(this.minScale, Math.min(this.maxScale, this.camScale));
+    const ins = this._getHudInsets();
     const halfVisW = (this.viewW * 0.5) / this.camScale;
     const halfVisH = (this.viewH * 0.5) / this.camScale;
+    const hudShiftX = ((ins.right - ins.left) * 0.5) / this.camScale;
+    const hudShiftY = ((ins.bottom - ins.top) * 0.5) / this.camScale;
 
-    if (halfVisW * 2 >= WORLD_W) {
-      this.camX = WORLD_W * 0.5;
+    // Keep world continent flush to viewport safe margins — zero dead black void on edge lanes (P1/P5/P6/P10)!
+    const minX = halfVisW - (ins.left + 8) / this.camScale;
+    const maxX = WORLD_W - halfVisW + (ins.right + 8) / this.camScale;
+    if (minX >= maxX) {
+      this.camX = WORLD_W * 0.5 + hudShiftX;
     } else {
-      const margin = 48;
-      this.camX = Math.max(halfVisW - margin, Math.min(WORLD_W - halfVisW + margin, this.camX));
+      this.camX = Math.max(minX, Math.min(maxX, this.camX));
     }
 
-    if (halfVisH * 2 >= WORLD_H) {
-      this.camY = WORLD_H * 0.5;
+    if (halfVisH * 2 >= WORLD_H + 120) {
+      this.camY = WORLD_H * 0.5 + hudShiftY;
     } else {
-      const margin = 48;
-      this.camY = Math.max(halfVisH - margin, Math.min(WORLD_H - halfVisH + margin, this.camY));
+      const minY = Math.min(LANE_RECTS[0].cy + hudShiftY - 40, halfVisH - 48);
+      const maxY = Math.max(LANE_RECTS[5].cy + hudShiftY + 40, WORLD_H - halfVisH + 48);
+      this.camY = Math.max(minY, Math.min(maxY, this.camY));
     }
 
     this.scaleX = this.camScale;
@@ -177,7 +220,8 @@ export class GameRenderer {
     const safeIdx = Math.max(0, Math.min(9, laneIdx));
     const r = LANE_RECTS[safeIdx] || LANE_RECTS[0];
     this._intendedFocus = { mode: 'lane', laneIdx: safeIdx };
-    const target = { x: r.cx, y: r.cy, scale: this.laneFitScale };
+    const c = this._applyHudCenterOffset(r.cx, r.cy, this.laneFitScale);
+    const target = { x: c.x, y: c.y, scale: this.laneFitScale };
     if (instant) {
       this.glideTarget = null;
       this.camX = target.x;
@@ -192,11 +236,8 @@ export class GameRenderer {
   focusPlaza(instant = false) {
     // Centered neatly across Hexagram Circle + 7 MEGA Pedestals inside PLAZA_CORE_RECT
     this._intendedFocus = { mode: 'plaza', laneIdx: -1 };
-    const target = {
-      x: PLAZA_CORE_RECT.x + 742,
-      y: PLAZA_CORE_RECT.y + PLAZA_CORE_RECT.h * 0.5,
-      scale: this.plazaFitScale,
-    };
+    const c = this._applyHudCenterOffset(PLAZA_CORE_RECT.x + 742, PLAZA_CORE_RECT.y + PLAZA_CORE_RECT.h * 0.5, this.plazaFitScale);
+    const target = { x: c.x, y: c.y, scale: this.plazaFitScale };
     if (instant) {
       this.glideTarget = null;
       this.camX = target.x;
@@ -210,7 +251,8 @@ export class GameRenderer {
 
   focusFullWorld(instant = false) {
     this._intendedFocus = { mode: 'overview', laneIdx: -1 };
-    const target = { x: WORLD_W * 0.5, y: WORLD_H * 0.5, scale: this.fullWorldScale };
+    const c = this._applyHudCenterOffset(WORLD_W * 0.5, WORLD_H * 0.5, this.fullWorldScale);
+    const target = { x: c.x, y: c.y, scale: this.fullWorldScale };
     if (instant) {
       this.glideTarget = null;
       this.camX = target.x;
@@ -575,6 +617,20 @@ export class GameRenderer {
       this._drawVfx(ctx, player);
     } else if (sim.phase === 'battle') {
       drawProjectiles(ctx, player.projectiles, this.time);
+    }
+
+    // Subtle widescreen landscape spotlight: gently dim neighbor arenas when viewing home lane so your own castle pops!
+    const homeLandscapeSpotlight = !this.isPortrait && !isOverview && !isHumanLane && !player.dead
+      && this._intendedFocus && this._intendedFocus.mode === 'lane' && this._intendedFocus.laneIdx === sim.humanIdx;
+    if (homeLandscapeSpotlight) {
+      ctx.fillStyle = 'rgba(5, 8, 16, 0.24)';
+      ctx.fillRect(0, 0, LANE_W, LANE_H);
+    } else if (!this.isPortrait && !isOverview && isHumanLane) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 224, 102, 0.48)';
+      ctx.lineWidth = 7;
+      ctx.strokeRect(4, 4, LANE_W - 8, LANE_H - 8);
+      ctx.restore();
     }
 
     // Top Territory & Biome Crest Header (extra large & readable when zoomed out to Full Map!)
