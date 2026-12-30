@@ -96,14 +96,26 @@ export class GameRenderer {
     const parent = this.canvas.parentElement;
     if (!parent) return;
     const rect = parent.getBoundingClientRect();
+    if (rect.width < 16 || rect.height < 16) return;
+
     const rw = Math.max(1, rect.width);
     const rh = Math.max(1, rect.height);
+
+    const prevInit = this._initializedCamera;
+    const prevWasOverview = prevInit && this.isNearFullWorld();
+    const prevFocus = prevInit ? this.getFocusedZone() : null;
+    const prevLaneFit = Math.max(0.01, this.laneFitScale);
+    const prevPlazaFit = Math.max(0.01, this.plazaFitScale);
+    const prevLaneRatio = this.camScale / prevLaneFit;
+    const prevPlazaRatio = this.camScale / prevPlazaFit;
+    const prevGlideRatio = this.glideTarget ? (this.glideTarget.scale / prevLaneFit) : null;
+
     this.viewW = rw;
     this.viewH = rh;
     this.dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.max(1, Math.floor(rw * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(rh * this.dpr));
-    this.isPortrait = rw / rh < 1.1;
+    this.isPortrait = rw / rh < 1.05;
 
     // Exact reference scales for Full World (all 10 arenas + Plaza), Single Lane, and Central Plaza
     this.fullWorldScale = Math.min((rw - 12) / WORLD_W, (rh - 12) / WORLD_H);
@@ -112,14 +124,27 @@ export class GameRenderer {
     this.plazaFitScale = Math.min(rw / 1015, rh / 695);
 
     this.minScale = this.fullWorldScale * 0.94;
-    this.maxScale = Math.max(this.laneFitScale * 2.4, 1.45);
+    this.maxScale = Math.max(this.laneFitScale * 2.5, 1.55);
 
     if (!this._initializedCamera) {
       this._initializedCamera = true;
       this.camX = LANE_RECTS[0].cx;
       this.camY = LANE_RECTS[0].cy;
       this.camScale = this.laneFitScale;
+    } else if (prevWasOverview) {
+      this.camX = WORLD_W * 0.5;
+      this.camY = WORLD_H * 0.5;
+      this.camScale = this.fullWorldScale;
+    } else if (prevFocus && prevFocus.mode === 'plaza' && prevPlazaRatio >= 0.8 && prevPlazaRatio <= 1.3) {
+      this.camScale = prevPlazaRatio * this.plazaFitScale;
+    } else {
+      this.camScale = prevLaneRatio * this.laneFitScale;
     }
+
+    if (this.glideTarget && prevGlideRatio !== null) {
+      this.glideTarget.scale = Math.max(this.minScale, Math.min(this.maxScale, prevGlideRatio * this.laneFitScale));
+    }
+
     this._clampCamera();
   }
 
@@ -149,7 +174,9 @@ export class GameRenderer {
   }
 
   focusLane(laneIdx, instant = false) {
-    const r = LANE_RECTS[Math.max(0, Math.min(9, laneIdx))] || LANE_RECTS[0];
+    const safeIdx = Math.max(0, Math.min(9, laneIdx));
+    const r = LANE_RECTS[safeIdx] || LANE_RECTS[0];
+    this._intendedFocus = { mode: 'lane', laneIdx: safeIdx };
     const target = { x: r.cx, y: r.cy, scale: this.laneFitScale };
     if (instant) {
       this.glideTarget = null;
@@ -164,6 +191,7 @@ export class GameRenderer {
 
   focusPlaza(instant = false) {
     // Centered neatly across Hexagram Circle + 7 MEGA Pedestals inside PLAZA_CORE_RECT
+    this._intendedFocus = { mode: 'plaza', laneIdx: -1 };
     const target = {
       x: PLAZA_CORE_RECT.x + 742,
       y: PLAZA_CORE_RECT.y + PLAZA_CORE_RECT.h * 0.5,
@@ -181,6 +209,7 @@ export class GameRenderer {
   }
 
   focusFullWorld(instant = false) {
+    this._intendedFocus = { mode: 'overview', laneIdx: -1 };
     const target = { x: WORLD_W * 0.5, y: WORLD_H * 0.5, scale: this.fullWorldScale };
     if (instant) {
       this.glideTarget = null;
@@ -194,6 +223,7 @@ export class GameRenderer {
   }
 
   focusWorldPoint(wx, wy, desiredScale = null, instant = false) {
+    this._intendedFocus = null;
     const target = {
       x: wx,
       y: wy,
@@ -236,6 +266,7 @@ export class GameRenderer {
 
   panByScreenDelta(dx, dy) {
     this.glideTarget = null;
+    this._intendedFocus = null;
     this.camX -= dx / this.camScale;
     this.camY -= dy / this.camScale;
     this._clampCamera();
@@ -278,6 +309,21 @@ export class GameRenderer {
   // Determine what region the camera center is currently focused on (for smart HUD labels)
   getFocusedZone() {
     if (this.isNearFullWorld()) return { mode: 'overview', laneIdx: -1 };
+    if (this._intendedFocus) {
+      const vis = this.getVisibleWorldBounds();
+      if (this._intendedFocus.mode === 'lane') {
+        const r = LANE_RECTS[this._intendedFocus.laneIdx];
+        if (r && r.cx >= vis.left && r.cx <= vis.right && r.cy >= vis.top && r.cy <= vis.bottom) {
+          return this._intendedFocus;
+        }
+      } else if (this._intendedFocus.mode === 'plaza') {
+        const pcx = PLAZA_CORE_RECT.x + 742;
+        const pcy = PLAZA_CORE_RECT.y + PLAZA_CORE_RECT.h * 0.5;
+        if (pcx >= vis.left && pcx <= vis.right && pcy >= vis.top && pcy <= vis.bottom) {
+          return this._intendedFocus;
+        }
+      }
+    }
     for (const r of LANE_RECTS) {
       if (this.camX >= r.x - 16 && this.camX <= r.x + r.w + 16 && this.camY >= r.y - 16 && this.camY <= r.y + r.h + 16) {
         return { mode: 'lane', laneIdx: r.idx };

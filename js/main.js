@@ -45,22 +45,22 @@ const AI_RIVAL_NAMES = [
 ];
 
 const MODE_LABELS = {
-  survival: '无尽生存',
-  fast_duel: '极速决斗',
-  duel: '标准决斗',
+  survival: '无尽慢守',
+  duel: '经典慢打',
+  fast_duel: '轻快决斗',
 };
 
 const PACE_LABELS = {
-  slow: '慢速',
-  average: '标准节奏',
-  fast: '极速',
-  super_fast: '超快',
+  slow: '超慢悠闲',
+  average: '慢热标准',
+  fast: '轻快节奏',
+  super_fast: '紧凑节奏',
 };
 
 const MODE_SUMMARIES = {
-  fast_duel: '极速决斗 · 初始520金 · 10大独立地貌 · 第10波起霸主渐进降临 · 3%利息',
-  duel:      '标准决斗 · 初始340金 · 10大独立地貌 · 第10波起霸主渐进降临 · 5%利息',
-  survival:  '无尽生存 · 初始480金 · 18野生 · 第10波起霸主渐进强袭 · 8%高额利息',
+  duel:      '经典慢打 · 初始320金 · 慢热战斗与发育 · 第10波起霸主渐进降临 · 5%利息',
+  fast_duel: '轻快决斗 · 初始460金 · 10大独立地貌 · 第10波起霸主渐进降临 · 3%利息',
+  survival:  '无尽慢守 · 初始400金 · 18野生 · 第10波起霸主渐进强袭 · 8%高额利息',
 };
 
 const ELEMENT_SVGS = {
@@ -79,9 +79,9 @@ const SOUND_ON_SVG = `<svg class="ui-svg-sm" viewBox="0 0 20 20" aria-hidden="tr
 const SOUND_OFF_SVG = `<svg class="ui-svg-sm" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5h3.2L11 4v12l-4.3-3.5H3.5z" fill="currentColor"/><path d="M13.5 7.5l4 5M17.5 7.5l-4 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>`;
 
 const lobbyConfig = {
-  mode: 'fast_duel',
-  income: 120,
-  lives: 40,
+  mode: 'duel',
+  income: 90,
+  lives: 50,
   pace: 'average',
   megaAltar: true,
   hunt: true,
@@ -437,7 +437,7 @@ function startMatch() {
   $('modal-gameover').classList.add('hidden');
   closeAllSheets();
   hideWildPopup();
-  $('minimap-panel').classList.remove('open');
+  $('minimap-panel').classList.remove('open', 'user-collapsed');
 
   viewState.selectedWildId = null;
   viewState.selectedOwnedId = null;
@@ -459,12 +459,32 @@ function startMatch() {
 
   if (!renderer) {
     renderer = new GameRenderer($('game-canvas'), $('minimap-canvas'));
-    window.addEventListener('resize', () => {
-      if (renderer) {
+    let resizeRaf = null;
+    const handleViewportResize = () => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => {
+        resizeRaf = null;
+        if (!renderer) return;
         renderer.resize();
+        if (sim && viewState.selectedWildId) {
+          const w = sim.human.wilds.find(x => x.uid === viewState.selectedWildId);
+          if (w) positionWildPopup(w);
+        }
         syncCameraUi();
-      }
+      });
+    };
+    window.addEventListener('resize', handleViewportResize);
+    window.addEventListener('orientationchange', () => {
+      handleViewportResize();
+      setTimeout(handleViewportResize, 160);
     });
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', handleViewportResize);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(handleViewportResize);
+      ro.observe($('battle-stage'));
+    }
     wireGameControls();
   }
   requestAnimationFrame(() => {
@@ -637,22 +657,26 @@ function syncAllHud() {
 function renderSelectedUnitBar() {
   const navView = $('bottom-nav-view');
   const unitView = $('unit-selected-view');
+  const gameScreen = $('game-screen');
 
   if (!viewState.selectedOwnedId) {
-    navView.classList.remove('hidden');
+    navView.classList.remove('unit-active-hide');
     unitView.classList.add('hidden');
+    if (gameScreen) gameScreen.classList.remove('unit-selected-mode');
     return;
   }
   const u = sim.human.owned.find(o => o.uid === viewState.selectedOwnedId);
   if (!u) {
     viewState.selectedOwnedId = null;
-    navView.classList.remove('hidden');
+    navView.classList.remove('unit-active-hide');
     unitView.classList.add('hidden');
+    if (gameScreen) gameScreen.classList.remove('unit-selected-mode');
     return;
   }
 
-  navView.classList.add('hidden');
+  navView.classList.add('unit-active-hide');
   unitView.classList.remove('hidden');
+  if (gameScreen) gameScreen.classList.add('unit-selected-mode');
 
   const def = UNITS[u.typeId];
   const rInfo = ROW_INFO[def.row] || ROW_INFO.mid;
@@ -1063,9 +1087,11 @@ function wireGameControls() {
   $('sheet-backdrop').addEventListener('click', () => { sfx.click(); closeAllSheets(); });
 
   $('btn-skip-prep').addEventListener('click', () => { sfx.click(); sim.skipPrep(); });
+  const SPEED_STEPS = [0.75, 1, 1.5, 2];
   $('btn-speed').addEventListener('click', () => {
     sfx.click();
-    sim.speedMult = sim.speedMult === 1 ? 2 : (sim.speedMult === 2 ? 3 : 1);
+    const curIdx = SPEED_STEPS.indexOf(sim.speedMult);
+    sim.speedMult = SPEED_STEPS[(curIdx + 1) % SPEED_STEPS.length];
     $('btn-speed').textContent = `${sim.speedMult}X`;
   });
   $('btn-top-menu').addEventListener('click', () => { sfx.click(); openSheet('drawer-menu', null); });
@@ -1074,13 +1100,22 @@ function wireGameControls() {
     sfx.click();
     openSheet('drawer-scoreboard', null, renderScoreboardSheet);
   });
+  const isWideAutoMinimap = () =>
+    window.matchMedia('(min-width: 960px) and (min-height: 580px) and (orientation: landscape)').matches;
   $('btn-toggle-map').addEventListener('click', () => {
     sfx.click();
-    $('minimap-panel').classList.toggle('open');
+    const mm = $('minimap-panel');
+    if (isWideAutoMinimap()) {
+      mm.classList.toggle('user-collapsed');
+    } else {
+      mm.classList.toggle('open');
+    }
   });
   $('btn-close-map').addEventListener('click', () => {
     sfx.click();
-    $('minimap-panel').classList.remove('open');
+    const mm = $('minimap-panel');
+    if (isWideAutoMinimap()) mm.classList.add('user-collapsed');
+    else mm.classList.remove('open');
   });
 
   // One-Handed Full-World Zoom Controls (Zoom all the way OUT to Full 10-Biome World OR IN to 2.4×!)
@@ -1436,7 +1471,7 @@ function showBroadcast(msg) {
   el.textContent = msg;
   el.classList.remove('hidden');
   if (broadcastTimeout) clearTimeout(broadcastTimeout);
-  broadcastTimeout = setTimeout(() => el.classList.add('hidden'), 4400);
+  broadcastTimeout = setTimeout(() => el.classList.add('hidden'), 5600);
 }
 
 function showGameOver(won, rank) {

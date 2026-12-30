@@ -20,6 +20,8 @@
   --text-lo: #8d8473;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bot: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
   --font-ui: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
 }
 
@@ -34,6 +36,7 @@
 
 html, body {
   width: 100%;
+  width: 100dvw;
   height: 100%;
   height: 100dvh;
   overflow: hidden;
@@ -78,12 +81,16 @@ html, body {
   vertical-align: middle;
 }
 
-/* ==================== 1. COMMERCIAL HOME SCREEN (FORGED OBSIDIAN & GOLD) ==================== */
+/* ==================== 1. COMMERCIAL HOME SCREEN (PORTRAIT, LANDSCAPE & IPAD) ==================== */
 #lobby-screen {
   flex-direction: column;
   justify-content: space-between;
   background: url('../assets/bg/bg_lobby.jpg') center 32% / cover no-repeat;
-  padding: calc(12px + var(--safe-top)) 16px calc(18px + var(--safe-bot));
+  padding:
+    calc(12px + var(--safe-top))
+    calc(16px + var(--safe-right))
+    calc(16px + var(--safe-bot))
+    calc(16px + var(--safe-left));
 }
 
 .lobby-vignette {
@@ -100,6 +107,7 @@ html, body {
 }
 
 .home-topbar,
+.lobby-main,
 .home-hero,
 .home-bottom-console {
   position: relative;
@@ -111,6 +119,21 @@ html, body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+.lobby-main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 
 .player-pill {
@@ -119,6 +142,7 @@ html, body {
   gap: 9px;
   min-width: 0;
   flex: 1 1 auto;
+  max-width: 360px;
   padding: 5px 12px 5px 6px;
   min-block-size: 44px;
   border-radius: 999px;
@@ -159,10 +183,10 @@ html, body {
   gap: 6px;
 }
 .circle-action-btn {
-  height: 36px;
-  min-width: 36px;
+  height: 38px;
+  min-width: 38px;
   flex-shrink: 0;
-  padding: 0 11px;
+  padding: 0 12px;
   border-radius: 999px;
   background: linear-gradient(180deg, rgba(30, 27, 36, 0.92), rgba(15, 14, 20, 0.95));
   backdrop-filter: blur(8px);
@@ -177,14 +201,14 @@ html, body {
   justify-content: center;
   cursor: pointer;
 }
-.circle-action-btn.icon-only { padding: 0; width: 36px; }
+.circle-action-btn.icon-only { padding: 0; width: 38px; }
 .circle-action-btn:active { transform: scale(0.95); }
 
 .home-hero {
   text-align: center;
   margin-top: auto;
   margin-bottom: auto;
-  padding-top: 10vh;
+  padding-top: 8dvh;
   pointer-events: none;
 }
 .emblem-kicker {
@@ -195,10 +219,11 @@ html, body {
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.95);
 }
 .home-logo {
-  font-size: clamp(36px, 8.8vw, 54px);
+  font-size: clamp(2.15rem, 1.35rem + 5vw, 3.6rem);
   font-weight: 900;
   letter-spacing: 5px;
   margin-top: 2px;
+  text-wrap: balance;
   background: linear-gradient(180deg, #fff9e0 0%, #f2c665 50%, #a8701c 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -385,17 +410,30 @@ html, body {
 .btn-play-main.small-cta { height: 44px; font-size: 15px; letter-spacing: 1px; width: auto; padding: 0 24px; }
 .btn-play-main.full-w { width: 100%; }
 
-/* ==================== 2. ZERO-OVERLAP 3-ZONE BATTLE SCREEN ==================== */
+/* ==================== 2. ZERO-OVERLAP ADAPTIVE BATTLE SCREEN ==================== */
 #game-screen {
-  flex-direction: column;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "topbar"
+    "stage"
+    "dock";
   background: #070b11;
+}
+#game-screen.active {
+  display: grid;
 }
 
 /* ZONE 1: FORGED OBSIDIAN & BURNISHED GOLD TOP HUD BAR */
 .battle-topbar {
+  grid-area: topbar;
   position: relative;
   flex-shrink: 0;
-  padding: calc(6px + var(--safe-top)) 10px 7px;
+  padding:
+    calc(6px + var(--safe-top))
+    calc(10px + var(--safe-right))
+    7px
+    calc(10px + var(--safe-left));
   background:
     linear-gradient(180deg, rgba(31, 39, 53, 0.98) 0%, rgba(16, 21, 31, 0.99) 56%, rgba(10, 14, 21, 1) 100%);
   border-bottom: 1.5px solid rgba(206, 158, 72, 0.58);
@@ -542,12 +580,14 @@ html, body {
 }
 .top-mini-btn:active { transform: translateY(1.5px); }
 
-/* ZONE 2: UNOBSTRUCTED FLEX BATTLEFIELD STAGE */
+/* ZONE 2: UNOBSTRUCTED ADAPTIVE BATTLEFIELD STAGE */
 .battle-stage {
+  grid-area: stage;
   position: relative;
-  flex: 1;
   min-height: 0;
+  min-width: 0;
   width: 100%;
+  height: 100%;
   overflow: hidden;
   background: #070b11;
 }
@@ -565,7 +605,7 @@ html, body {
 .stage-corner-left {
   position: absolute;
   top: 8px;
-  left: 8px;
+  left: calc(8px + var(--safe-left));
   display: flex;
   align-items: center;
   gap: 6px;
@@ -575,7 +615,7 @@ html, body {
 .stage-corner-right {
   position: absolute;
   top: 8px;
-  right: 8px;
+  right: calc(8px + var(--safe-right));
   display: flex;
   align-items: center;
   gap: 6px;
@@ -730,6 +770,11 @@ html, body {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+@media (max-width: 560px) {
+  .broadcast-banner {
+    top: 72px;
+  }
+}
 
 .spectate-banner {
   position: absolute;
@@ -808,10 +853,15 @@ html, body {
 
 /* ZONE 3: AAA SCULPTED FORGED-OBSIDIAN & BURNISHED-GOLD COMMAND DOCK */
 .battle-bottombar {
+  grid-area: dock;
   position: relative;
   flex-shrink: 0;
   height: calc(82px + var(--safe-bot));
-  padding: 6px 8px calc(7px + var(--safe-bot));
+  padding:
+    6px
+    calc(8px + var(--safe-right))
+    calc(7px + var(--safe-bot))
+    calc(8px + var(--safe-left));
   background:
     linear-gradient(180deg, #211e28 0%, #14131a 24%, #0b0a0e 100%);
   border-top: 2px solid #c99a44;
@@ -846,6 +896,9 @@ html, body {
   gap: 6px;
   height: 100%;
   align-items: end;
+}
+.bottom-nav-grid.unit-active-hide {
+  display: none;
 }
 
 .nav-action-btn {
@@ -1838,37 +1891,7 @@ html, body {
 .go-stat-lbl { font-size: 10px; color: var(--text-lo); margin-top: 2px; }
 .go-actions { display: flex; justify-content: center; gap: 10px; }
 
-/* ==================== DESKTOP / LANDSCAPE WIDE REFINEMENTS ==================== */
-@media (min-width: 720px) {
-  .battle-topbar {
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas: "left center right";
-    row-gap: 0;
-    column-gap: 12px;
-  }
-  .bt-center {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-  }
-}
-@media (min-width: 820px) {
-  .game-sheet {
-    left: auto;
-    right: 14px;
-    bottom: 84px;
-    width: 420px;
-    max-height: calc(100dvh - 150px);
-    border-radius: 12px;
-    border: 1.5px solid var(--border-gold);
-  }
-  .sheet-handle { display: none; }
-  .desktop-minimap-dock { display: flex; top: 44px; right: 10px; }
-  .mm-close-btn { display: none; }
-  .stat-badge { padding: 4px 10px; font-size: 12px; }
-  .wave-chip { padding: 4px 10px; }
-  .wc-wave, .wc-timer { font-size: 13px; }
-}
+/* Legacy width-only queries moved to the Unified Orientation, iPad & Landscape Suite at bottom of stylesheet */
 
 
 /* ==================== ORIGINAL CREATURE ROLE, SKILL & CODEX STYLES ==================== */
@@ -2177,5 +2200,554 @@ html, body {
   font-weight: 900;
   white-space: nowrap;
 }
+
+/* ==========================================================================
+   UNIFIED RESPONSIVE SUITE: PHONE PORTRAIT · PHONE LANDSCAPE · IPAD · DESKTOP
+   Zero overlap, full safe-area support, seamless live orientation switching!
+   ========================================================================== */
+
+/* 1. Single-row Top HUD Bar whenever width >= 660px (Landscape Phones, iPad Portrait & Landscape, Desktop) */
+@media (min-width: 660px) {
+  .battle-topbar {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "left center right";
+    row-gap: 0;
+    column-gap: 10px;
+  }
+  .bt-center {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+  }
+  .stat-badge {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .wave-chip {
+    padding: 4px 10px;
+  }
+  .wc-wave, .wc-timer {
+    font-size: 13px;
+  }
+}
+
+/* 2. Two-Column Codex Grid on Tablets & Landscape Screens */
+@media (min-width: 700px) {
+  .codex-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-content: start;
+  }
+  .codex-modal-card {
+    width: min(740px, 94dvw);
+  }
+  .seats-modal-card {
+    width: min(640px, 94dvw);
+  }
+}
+
+/* 3. Cinematic 2-Column Landscape Lobby (Landscape Phones + iPad Landscape + Desktop) */
+@media (orientation: landscape) and (min-width: 560px) {
+  .lobby-vignette {
+    background:
+      linear-gradient(90deg,
+        rgba(9, 8, 12, 0.72) 0%,
+        rgba(9, 8, 12, 0.24) 44%,
+        rgba(9, 8, 12, 0.86) 100%),
+      linear-gradient(180deg,
+        rgba(9, 8, 12, 0.72) 0%,
+        rgba(9, 8, 12, 0.12) 28%,
+        rgba(9, 8, 12, 0.82) 100%);
+  }
+  .lobby-main {
+    display: grid;
+    grid-template-columns: minmax(210px, 1fr) minmax(310px, 460px);
+    align-items: center;
+    gap: clamp(16px, 3dvw, 44px);
+    padding: 8px 0 4px;
+  }
+  .home-hero {
+    padding-top: 0;
+    margin: 0;
+  }
+  .home-bottom-console {
+    margin: 0;
+    max-width: 100%;
+  }
+}
+
+/* 4. Compact Landscape Lobby (Short Phone Landscape: e.g. 667x375, 844x390, 932x430) */
+@media (orientation: landscape) and (max-height: 520px) {
+  #lobby-screen {
+    padding:
+      calc(8px + var(--safe-top))
+      calc(14px + var(--safe-right))
+      calc(8px + var(--safe-bot))
+      calc(14px + var(--safe-left));
+  }
+  .player-pill {
+    min-block-size: 38px;
+    padding: 3px 10px 3px 5px;
+  }
+  .player-avatar-ring {
+    width: 28px;
+    height: 28px;
+    font-size: 11px;
+  }
+  .circle-action-btn {
+    height: 34px;
+    min-width: 34px;
+    font-size: 11.5px;
+  }
+  .circle-action-btn.icon-only {
+    width: 34px;
+  }
+  .home-logo {
+    font-size: clamp(1.85rem, 1.1rem + 3.4dvw, 2.75rem);
+    letter-spacing: 4px;
+  }
+  .emblem-kicker {
+    font-size: 9px;
+    letter-spacing: 2.6px;
+  }
+  .home-logo-sub {
+    font-size: 10px;
+    padding: 2px 12px;
+  }
+  .home-bottom-console {
+    gap: 6px;
+    max-height: 100%;
+    overflow-y: auto;
+    padding-top: 6px;
+  }
+  .mode-card {
+    padding: 7px 6px;
+  }
+  .mc-title { font-size: 13px; }
+  .mc-desc { font-size: 9.5px; }
+  .area-picker-pill {
+    min-block-size: 40px;
+    padding: 5px 10px 5px 6px;
+  }
+  .area-thumb {
+    width: 28px;
+    height: 28px;
+  }
+  .area-pill-title { font-size: 12px; }
+  .rules-summary-pill {
+    min-block-size: 34px;
+    padding: 5px 10px;
+    font-size: 10.5px;
+  }
+  .btn-play-main {
+    height: 44px;
+    font-size: 16px;
+    letter-spacing: 2.5px;
+  }
+}
+
+/* 5. Compact Landscape Phone Battle Mode (Right Command Rail for Maximum Arena Height!) */
+@media (orientation: landscape) and (max-height: 540px) {
+  #game-screen {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "topbar topbar"
+      "stage dock";
+  }
+
+  .battle-topbar {
+    padding:
+      max(4px, var(--safe-top))
+      calc(10px + var(--safe-right))
+      4px
+      calc(10px + var(--safe-left));
+    column-gap: 8px;
+  }
+  .wave-chip { padding: 3px 8px; }
+  .wc-wave, .wc-timer { font-size: 11.5px; }
+  .skip-wave-btn { padding: 4px 8px; font-size: 10.5px; }
+  .stat-badge { padding: 3px 8px; font-size: 11.5px; }
+  .top-mini-btn { height: 28px; min-width: 30px; font-size: 10.5px; }
+
+  .stage-corner-left {
+    top: 6px;
+    left: calc(8px + var(--safe-left));
+    flex-direction: row;
+    align-items: center;
+  }
+  .stage-corner-right {
+    top: 6px;
+    right: 8px;
+    flex-direction: row;
+    align-items: center;
+  }
+  .corner-chip { padding: 4px 8px; font-size: 10.5px; }
+  .corner-stat-chip { padding: 3px 7px; font-size: 9.5px; }
+
+  /* Right-Side Forged-Gold Vertical Command Rail */
+  .battle-bottombar {
+    width: calc(74px + var(--safe-right));
+    height: auto;
+    padding:
+      5px
+      calc(6px + var(--safe-right))
+      calc(5px + var(--safe-bot))
+      5px;
+    border-top: none;
+    border-left: 2px solid #c99a44;
+    background: linear-gradient(90deg, #211e28 0%, #14131a 32%, #0b0a0e 100%);
+    box-shadow:
+      inset 1px 0 0 rgba(255, 236, 178, 0.36),
+      -8px 0 24px rgba(0, 0, 0, 0.78);
+  }
+  .battle-bottombar::before {
+    top: 50%;
+    left: -3px;
+    transform: translateY(-50%);
+    width: 3px;
+    height: min(170px, 54%);
+    background: linear-gradient(180deg, transparent 0%, #ffe6a1 50%, transparent 100%);
+  }
+
+  .bottom-nav-grid,
+  .bottom-nav-grid.unit-active-hide {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    align-items: stretch;
+  }
+  .nav-action-btn {
+    padding: 2px;
+    gap: 2px;
+    border-radius: 9px;
+  }
+  .nav-action-btn.dock-btn-hero {
+    height: 100%;
+    margin-top: 0;
+    padding-top: 2px;
+    border-radius: 10px;
+  }
+  .dock-medallion {
+    width: 28px;
+    height: 28px;
+  }
+  .dock-medallion.hero-medallion {
+    width: 32px;
+    height: 32px;
+  }
+  .nab-lbl,
+  .dock-btn-hero .nab-lbl {
+    font-size: 9.5px;
+    letter-spacing: 0;
+  }
+  .nav-badge {
+    top: 1px;
+    right: 2px;
+    font-size: 8.5px;
+    padding: 0 4px;
+  }
+
+  /* Wide Floating Selected-Unit Command Bar (Zero Canvas Shift!) */
+  .unit-bar-view {
+    position: fixed;
+    left: calc(8px + var(--safe-left));
+    right: calc(82px + var(--safe-right));
+    bottom: calc(8px + var(--safe-bot));
+    height: 54px;
+    max-width: none;
+    margin: 0;
+    padding: 4px 8px;
+    border-radius: 11px;
+    background: linear-gradient(180deg, rgba(28, 25, 34, 0.96), rgba(12, 11, 16, 0.98));
+    backdrop-filter: blur(8px);
+    border: 1.5px solid #d4a34a;
+    box-shadow: inset 0 1px 0 rgba(255, 236, 182, 0.28), 0 10px 26px rgba(0, 0, 0, 0.88);
+    z-index: 32;
+  }
+  .unit-bar-view .portrait-frame.small {
+    width: 40px;
+    height: 40px;
+  }
+  .uact-btn {
+    padding: 6px 9px;
+    font-size: 10.5px;
+  }
+  .ub-close {
+    width: 30px;
+    height: 34px;
+  }
+
+  /* Horizontal Bottom-Left Spyglass Zoom Capsule (Zero Overlap!) */
+  .zoom-controls {
+    left: calc(8px + var(--safe-left));
+    right: auto;
+    bottom: calc(8px + var(--safe-bot));
+    flex-direction: row;
+    align-items: center;
+    padding: 3px;
+    gap: 2px;
+  }
+  #game-screen.unit-selected-mode .zoom-controls {
+    bottom: calc(68px + var(--safe-bot));
+  }
+  .zoom-btn {
+    width: 30px;
+    height: 26px;
+    font-size: 13px;
+  }
+  .zoom-btn.zoom-val {
+    width: 36px;
+    height: 26px;
+    border-top: none;
+    border-bottom: none;
+    border-left: 1px solid rgba(206, 158, 72, 0.22);
+    border-right: 1px solid rgba(206, 158, 72, 0.22);
+  }
+  .zoom-btn.zoom-world-btn {
+    margin-top: 0;
+    margin-left: 2px;
+    width: 34px;
+    height: 26px;
+  }
+
+  .broadcast-banner {
+    top: 36px;
+    font-size: 10.5px;
+    padding: 4px 12px;
+  }
+  .spectate-banner {
+    bottom: 8px;
+    padding: 4px 8px 4px 10px;
+    font-size: 10.5px;
+  }
+  #game-screen.unit-selected-mode .spectate-banner {
+    bottom: 68px;
+  }
+
+  /* Compact Toggleable Minimap */
+  .desktop-minimap-dock {
+    top: 36px;
+    right: 8px;
+    padding: 5px;
+    gap: 4px;
+  }
+  #minimap-canvas {
+    width: 112px;
+    height: 112px;
+  }
+  .mm-panel-head { font-size: 10px; }
+  .mm-btn { padding: 3px 0; font-size: 9.5px; }
+
+  /* Compact Wild Popup */
+  .wild-popup {
+    width: min(272px, calc(100% - 16px));
+    padding: 7px 9px;
+  }
+  .wild-popup .portrait-frame.small { width: 38px; height: 38px; }
+  .wp-skill-box { margin-top: 5px; padding: 5px 7px; font-size: 10.5px; line-height: 1.35; }
+  .wp-actions { margin-top: 6px; }
+  .wp-btn { padding: 6px 5px; font-size: 11px; }
+
+  /* Right Slide-Over Tactical Drawers */
+  .game-sheet,
+  .game-sheet.compact {
+    top: 38px;
+    bottom: 0;
+    right: 0;
+    left: auto;
+    width: min(440px, 74dvw);
+    max-height: none;
+    border-radius: 14px 0 0 14px;
+    border-top: none;
+    border-left: 2px solid #c99a44;
+    padding-right: var(--safe-right);
+    padding-bottom: var(--safe-bot);
+  }
+  .game-sheet::before,
+  .sheet-handle {
+    display: none;
+  }
+  .sheet-header {
+    padding: 7px 12px 8px;
+  }
+  .sheet-title { font-size: 13.5px; }
+
+  /* Modals fit cleanly on 375–430px Landscape Heights */
+  .modal-overlay {
+    padding: 8px calc(10px + var(--safe-right)) 8px calc(10px + var(--safe-left));
+  }
+  .modal-card {
+    width: min(620px, 94dvw);
+    max-height: calc(100dvh - 16px);
+  }
+  .rules-modal-body {
+    padding: 8px 12px 12px;
+    gap: 8px;
+  }
+  .seat-card {
+    min-block-size: 62px;
+    padding: 4px 3px;
+  }
+  .seat-badge { width: 20px; height: 20px; font-size: 9px; }
+  .seat-biome { font-size: 9.5px; }
+  .seats-loop-bar { padding: 4px; font-size: 10px; }
+  .seat-random-btn,
+  .btn-play-main.small-cta { min-block-size: 36px; height: 36px; font-size: 13px; }
+  .codex-list { max-height: none; }
+}
+
+/* 6. iPad / Tablet Portrait Mode (Spacious Luxury Portrait Layout, e.g. 768x1024, 820x1180) */
+@media (orientation: portrait) and (min-width: 700px) {
+  .home-bottom-console {
+    max-width: 540px;
+    gap: 12px;
+  }
+  .mode-card { padding: 14px 10px; }
+  .mc-title { font-size: 16px; }
+  .mc-desc { font-size: 11px; }
+  .area-picker-pill { min-block-size: 56px; padding: 8px 14px 8px 10px; }
+  .area-thumb { width: 40px; height: 40px; }
+  .area-pill-title { font-size: 14.5px; }
+  .area-pill-sub { font-size: 11px; }
+  .rules-summary-pill { min-block-size: 44px; font-size: 12.5px; }
+  .btn-play-main { height: 60px; font-size: 20px; }
+
+  .battle-topbar {
+    padding:
+      calc(8px + var(--safe-top))
+      calc(14px + var(--safe-right))
+      8px
+      calc(14px + var(--safe-left));
+  }
+  .stat-badge { padding: 5px 12px; font-size: 13px; }
+  .top-mini-btn { height: 34px; min-width: 38px; padding: 0 10px; font-size: 12px; }
+  .corner-chip { padding: 6px 12px; font-size: 12px; }
+  .corner-stat-chip { padding: 5px 10px; font-size: 11px; }
+
+  .battle-bottombar {
+    height: calc(88px + var(--safe-bot));
+    padding: 7px 14px calc(8px + var(--safe-bot));
+  }
+  .bottom-nav-grid {
+    max-width: 680px;
+    gap: 10px;
+  }
+  .dock-medallion { width: 40px; height: 40px; }
+  .dock-medallion.hero-medallion { width: 48px; height: 48px; }
+  .nab-lbl { font-size: 11.5px; }
+  .dock-btn-hero .nab-lbl { font-size: 12px; }
+
+  .zoom-controls {
+    right: calc(14px + var(--safe-right));
+    bottom: 24px;
+  }
+  .zoom-btn { width: 38px; height: 34px; font-size: 15px; }
+  .zoom-btn.zoom-world-btn { height: 30px; font-size: 11px; }
+
+  /* Centered Wide Tablet Bottom Sheet */
+  .game-sheet {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: min(620px, 92dvw);
+    max-height: 62dvh;
+    border-left: 1.5px solid var(--border-gold);
+    border-right: 1.5px solid var(--border-gold);
+  }
+  .game-sheet.compact { max-height: 54dvh; }
+
+  .desktop-minimap-dock { top: 46px; right: 12px; }
+  #minimap-canvas { width: 176px; height: 176px; }
+
+  .modal-card { width: min(580px, 90dvw); }
+}
+
+/* 7. iPad Landscape & Desktop Wide Mode (e.g. 1024x768, 1180x820, 1366x1024, Desktop) */
+@media (orientation: landscape) and (min-width: 740px) and (min-height: 541px) {
+  .battle-topbar {
+    padding:
+      calc(7px + var(--safe-top))
+      calc(14px + var(--safe-right))
+      7px
+      calc(14px + var(--safe-left));
+    column-gap: 14px;
+  }
+  .stat-badge { padding: 5px 12px; font-size: 13px; }
+  .wave-chip { padding: 5px 12px; }
+  .wc-wave, .wc-timer { font-size: 13.5px; }
+  .skip-wave-btn { padding: 6px 12px; font-size: 12px; }
+  .top-mini-btn { height: 34px; min-width: 38px; padding: 0 11px; font-size: 12px; }
+
+  .stage-corner-left { top: 10px; left: calc(12px + var(--safe-left)); }
+  .stage-corner-right { top: 10px; right: calc(12px + var(--safe-right)); }
+  .corner-chip { padding: 6px 12px; font-size: 12px; }
+  .corner-stat-chip { padding: 5px 10px; font-size: 11px; }
+
+  .battle-bottombar {
+    height: calc(80px + var(--safe-bot));
+    padding: 6px calc(14px + var(--safe-right)) calc(7px + var(--safe-bot)) calc(14px + var(--safe-left));
+  }
+  .bottom-nav-grid {
+    max-width: 680px;
+    gap: 10px;
+  }
+  .dock-medallion { width: 38px; height: 38px; }
+  .dock-medallion.hero-medallion { width: 46px; height: 46px; }
+  .nab-lbl { font-size: 11px; }
+
+  .zoom-controls {
+    right: calc(12px + var(--safe-right));
+    bottom: 18px;
+  }
+  .zoom-btn { width: 36px; height: 32px; font-size: 15px; }
+  .zoom-btn.zoom-world-btn { height: 29px; font-size: 10.5px; }
+
+  /* Floating Right-Side Tactical Drawer beside live battlefield */
+  .game-sheet,
+  .game-sheet.compact {
+    left: auto;
+    right: calc(14px + var(--safe-right));
+    bottom: calc(88px + var(--safe-bot));
+    transform: none;
+    width: min(440px, 44dvw);
+    max-height: calc(100dvh - 150px);
+    border-radius: 14px;
+    border: 1.5px solid var(--border-gold);
+    padding-bottom: 0;
+  }
+  .game-sheet::before,
+  .sheet-handle {
+    display: none;
+  }
+}
+
+/* Auto-dock Minimap ONLY on Wide & Tall Landscape Screens (iPad Landscape 1024x768+ / Desktop) — Still Collapsible! */
+@media (min-width: 960px) and (min-height: 580px) and (orientation: landscape) {
+  .desktop-minimap-dock {
+    display: flex;
+    top: 46px;
+    right: calc(12px + var(--safe-right));
+  }
+  .desktop-minimap-dock.user-collapsed {
+    display: none;
+  }
+}
+
+/* Touch Device Ergonomics */
+@media (pointer: coarse) {
+  .circle-action-btn,
+  .seg-btn,
+  .seat-random-btn,
+  .menu-row-btn {
+    min-block-size: 40px;
+  }
+}
+
 
 

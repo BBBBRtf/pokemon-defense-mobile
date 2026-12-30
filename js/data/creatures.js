@@ -1240,21 +1240,21 @@ export const MEGA_ALTAR_SLOTS = ELEMENT_CYCLE.map(elKey =>
   MEGA_ALTAR_POOL.filter(c => c.el === elKey)
 );
 
-// Gentle-Start, Smooth Slow-Burn Wave 10+ Central Plaza Boss Roster (12 curated tiers, ~1.30x/wave)!
-// Wave 10 first boss is approachable & rewarding (6,500 HP, -2 lives) so players get hooked climbing deeper every wave!
+// Gentle-Start, Smooth Slow-Burn Wave 10+ Central Plaza Boss Roster (12 curated tiers, ~1.26x/wave)!
+// Wave 10 first boss is approachable & rewarding (5,200 HP, -2 lives) so players enjoy slow-burn progression climbing deeper every wave!
 export const PLAZA_BOSS_ROSTER = [
-  { typeId: 'magma_brute_2',         title: '一阶·魔窟斥候',   hp: 6500,   dmg: 135,  armor: 5,  goldReward: 280,  leakLives: 2 },
-  { typeId: 'frost_golem_2',         title: '二阶·霜岩守卫',   hp: 9000,   dmg: 170,  armor: 7,  goldReward: 340,  leakLives: 2 },
-  { typeId: 'magma_brute_3',         title: '三阶·炎魔统领',   hp: 12400,  dmg: 215,  armor: 9,  goldReward: 410,  leakLives: 2 },
-  { typeId: 'frost_golem_3',         title: '四阶·永冬巨像',   hp: 17000,  dmg: 270,  armor: 11, goldReward: 490,  leakLives: 3 },
-  { typeId: 'thunder_drake_2',       title: '五阶·暴雷魔龙',   hp: 23000,  dmg: 340,  armor: 13, goldReward: 580,  leakLives: 3 },
-  { typeId: 'inferno_wyrm_2',        title: '六阶·炼狱炎龙王', hp: 31000,  dmg: 420,  armor: 15, goldReward: 690,  leakLives: 3 },
-  { typeId: 'frost_phoenix_2',       title: '七阶·绝零冰凰皇', hp: 41500,  dmg: 520,  armor: 18, goldReward: 820,  leakLives: 4 },
-  { typeId: 'obsidian_god_2',        title: '八阶·黑曜战神',   hp: 55000,  dmg: 640,  armor: 20, goldReward: 980,  leakLives: 4 },
-  { typeId: 'chrono_dragon_2',       title: '九阶·太古星龙',   hp: 72000,  dmg: 780,  armor: 23, goldReward: 1160, leakLives: 4 },
-  { typeId: 'iron_titan_mega',       title: '十阶·MEGA苍岩神', hp: 94000,  dmg: 950,  armor: 26, goldReward: 1380, leakLives: 5 },
-  { typeId: 'ash_imp_mega',          title: '十一阶·MEGA炎帝', hp: 122000, dmg: 1150, armor: 29, goldReward: 1620, leakLives: 5 },
-  { typeId: 'eclipse_overlord_mega', title: '终末·苍穹星神',   hp: 158000, dmg: 1380, armor: 33, goldReward: 1900, leakLives: 6 },
+  { typeId: 'magma_brute_2',         title: '一阶·魔窟斥候',   hp: 5200,   dmg: 100,  armor: 4,  goldReward: 260,  leakLives: 2 },
+  { typeId: 'frost_golem_2',         title: '二阶·霜岩守卫',   hp: 6800,   dmg: 125,  armor: 6,  goldReward: 310,  leakLives: 2 },
+  { typeId: 'magma_brute_3',         title: '三阶·炎魔统领',   hp: 9000,   dmg: 158,  armor: 8,  goldReward: 370,  leakLives: 2 },
+  { typeId: 'frost_golem_3',         title: '四阶·永冬巨像',   hp: 12000,  dmg: 198,  armor: 10, goldReward: 440,  leakLives: 2 },
+  { typeId: 'thunder_drake_2',       title: '五阶·暴雷魔龙',   hp: 16000,  dmg: 248,  armor: 12, goldReward: 520,  leakLives: 3 },
+  { typeId: 'inferno_wyrm_2',        title: '六阶·炼狱炎龙王', hp: 21500,  dmg: 310,  armor: 14, goldReward: 620,  leakLives: 3 },
+  { typeId: 'frost_phoenix_2',       title: '七阶·绝零冰凰皇', hp: 28800,  dmg: 385,  armor: 16, goldReward: 740,  leakLives: 3 },
+  { typeId: 'obsidian_god_2',        title: '八阶·黑曜战神',   hp: 38500,  dmg: 475,  armor: 19, goldReward: 880,  leakLives: 4 },
+  { typeId: 'chrono_dragon_2',       title: '九阶·太古星龙',   hp: 51000,  dmg: 585,  armor: 21, goldReward: 1040, leakLives: 4 },
+  { typeId: 'iron_titan_mega',       title: '十阶·MEGA苍岩神', hp: 68000,  dmg: 720,  armor: 24, goldReward: 1240, leakLives: 4 },
+  { typeId: 'ash_imp_mega',          title: '十一阶·MEGA炎帝', hp: 90000,  dmg: 880,  armor: 27, goldReward: 1480, leakLives: 5 },
+  { typeId: 'eclipse_overlord_mega', title: '终末·苍穹星神',   hp: 118000, dmg: 1080, armor: 30, goldReward: 1750, leakLives: 6 },
 ];
 
 // Progressive Survival Wave Bosses (30 curated waves: Lv.1 swarms -> Stage 2 -> Lv.100 MAX -> MEGA Boss Climax!)

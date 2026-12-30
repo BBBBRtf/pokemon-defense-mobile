@@ -66,9 +66,9 @@ export class GameSimulation {
 
     this.humanIdx = resolvedSeat;
     this.config = {
-      mode: config.mode || 'fast_duel',       // 'survival' | 'fast_duel' | 'duel'
-      income: Number(config.income || 120),   // 90 | 120 | 160 | 200
-      lives: Number(config.lives || 40),      // 20 | 30 | 40
+      mode: config.mode || 'duel',            // 'survival' | 'duel' | 'fast_duel'
+      income: Number(config.income || 90),    // 70 | 90 | 120 | 160
+      lives: Number(config.lives || 50),      // 30 | 50 | 80
       pace: config.pace || 'average',         // 'slow' | 'average' | 'fast' | 'super_fast'
       megaAltar: config.megaAltar !== false && config.trade !== false,
       hunt: config.hunt !== false,
@@ -76,32 +76,37 @@ export class GameSimulation {
     };
     this.cb = callbacks;
 
+    // Whole-game relaxed slow-burn pacing ("慢慢慢慢地打"):
+    // Prep timers run in crisp real-time; combat runs at calm 0.66x cadence with 0.78x damage for watchable 15–30s battles!
     const paceMap = {
-      slow:       { initPrep: 55, wavePrep: 28 },
-      average:    { initPrep: 35, wavePrep: 22 },
-      fast:       { initPrep: 20, wavePrep: 16 },
-      super_fast: { initPrep: 14, wavePrep: 10 },
+      slow:       { initPrep: 75, wavePrep: 45 },
+      average:    { initPrep: 55, wavePrep: 35 },
+      fast:       { initPrep: 35, wavePrep: 24 },
+      super_fast: { initPrep: 22, wavePrep: 15 },
     };
     const pTiming = paceMap[this.config.pace] || paceMap.average;
     this.altarBonusSec = this.config.megaAltar ? 4 : 0;
     this.initPrepSec = pTiming.initPrep;
     this.wavePrepSec = pTiming.wavePrep + this.altarBonusSec;
 
+    this.combatTimeScale = 0.66;
+    this.combatDmgScale = 0.78;
+
     // Central Plaza Hexagram Boss invades ALL alive players' own arenas starting Wave 10!
     this.bossUnlockWave = 10;
 
     if (this.config.mode === 'fast_duel') {
-      this.startGold = 520;
+      this.startGold = 460;
       this.startWilds = 18;
-      this.incomeCapWave = 25;
+      this.incomeCapWave = 30;
       this.interestPct = 3;
     } else if (this.config.mode === 'duel') {
-      this.startGold = 340;
-      this.startWilds = 14;
+      this.startGold = 320;
+      this.startWilds = 16;
       this.incomeCapWave = 50;
       this.interestPct = 5;
     } else {
-      this.startGold = 480;
+      this.startGold = 400;
       this.startWilds = 18;
       this.incomeCapWave = 50;
       this.interestPct = 8;
@@ -410,8 +415,8 @@ export class GameSimulation {
     const idx = Math.min(PLAZA_BOSS_ROSTER.length - 1, Math.max(0, tier - 1));
     const tpl = PLAZA_BOSS_ROSTER[idx];
     const overTiers = Math.max(0, tier - PLAZA_BOSS_ROSTER.length);
-    const maxHp = Math.round(tpl.hp * Math.pow(1.28, overTiers));
-    const dmg = Math.round(tpl.dmg * Math.pow(1.20, overTiers));
+    const maxHp = Math.round(tpl.hp * Math.pow(1.24, overTiers));
+    const dmg = Math.round(tpl.dmg * Math.pow(1.18, overTiers));
     const armor = tpl.armor + overTiers * 3;
     const goldReward = Math.round(tpl.goldReward * Math.pow(1.14, overTiers));
     const leakLives = Math.min(6, tpl.leakLives + Math.floor(overTiers / 2));
@@ -518,8 +523,8 @@ export class GameSimulation {
         y: ey,
       };
     }
-    // Fair generous window (45–68s) so zooming out & scanning all 10 biomes + Plaza feels super rewarding!
-    this.aiEggTimer = rand(45, 68);
+    // Fair generous window (68–102s) matching the relaxed pace so scanning all 10 biomes + Plaza feels super rewarding!
+    this.aiEggTimer = rand(68, 102);
     if (this.cb.onHudDirty) this.cb.onHudDirty();
   }
 
@@ -1056,7 +1061,7 @@ export class GameSimulation {
   skipPrep() {
     if (this.phase === 'prep') {
       if (this.timer > 3 && this.human.owned.length > 0) {
-        const bonus = Math.min(120, Math.round(this.timer * 2.5));
+        const bonus = Math.min(55, Math.round(this.timer * 0.9));
         this.human.gold += bonus;
         this._addFloat(this.human, (ZONES.battleLeft + ZONES.battleRight) * 0.5, ZONES.battleTop + 26, `⚡ 提前开波 +${bonus}G`, '#ffe082', true);
         sfx.coin();
@@ -1076,7 +1081,7 @@ export class GameSimulation {
   }
 
   _calcMoveSpeed(p, def) {
-    return Math.max(36, Math.min(142, def.speed * 0.27));
+    return Math.max(32, Math.min(118, def.speed * 0.23));
   }
 
   _calcAttackRange(def) {
@@ -1084,7 +1089,7 @@ export class GameSimulation {
   }
 
   _calcAttackCooldown(p, def, auraBonus, berserkBonus = 0, frenzyBonus = 0) {
-    return Math.max(0.20, def.cd / (1 + auraBonus + berserkBonus + frenzyBonus));
+    return Math.max(0.24, def.cd / (1 + auraBonus + berserkBonus + frenzyBonus));
   }
 
   // ==================== MAIN SIMULATION TICK ====================
@@ -1092,6 +1097,7 @@ export class GameSimulation {
   update(rawDt) {
     if (this.phase === 'gameover') return;
     const dt = Math.min(0.06, rawDt) * this.speedMult;
+    const simDt = this.phase === 'battle' ? dt * this.combatTimeScale : dt;
 
     for (const p of this.players) {
       if (p.dead) continue;
@@ -1109,17 +1115,17 @@ export class GameSimulation {
         }
       }
 
-      stepVfxList(p.vfx, dt);
+      stepVfxList(p.vfx, simDt);
       for (let i = p.floatTexts.length - 1; i >= 0; i--) {
         const ft = p.floatTexts[i];
-        ft.y -= 24 * dt;
-        ft.life -= dt;
+        ft.y -= 20 * simDt;
+        ft.life -= simDt;
         if (ft.life <= 0) p.floatTexts.splice(i, 1);
       }
     }
 
     // Update Central Plaza Hexagram & Egg effects
-    this._updatePlazaEffects(dt);
+    this._updatePlazaEffects(simDt);
 
     // AI competition for the hidden Mystic Egg (manual search race!)
     if (this.config.hunt && this.mysticEgg && this.mysticEgg.active) {
@@ -1129,20 +1135,21 @@ export class GameSimulation {
         if (aliveAIs.length > 0) {
           const winner = aliveAIs[randInt(0, aliveAIs.length - 1)];
           this.mysticEgg.active = false;
-          winner.gold += 180 + this.wave * 16;
+          winner.gold += 140 + this.wave * 12;
           this._broadcast(`🥚 【${winner.name}】抢先在全图找到了本回合的神秘灵蛋！`);
           if (this.cb.onHudDirty) this.cb.onHudDirty();
         }
       }
     }
 
-    this.timer -= dt;
     if (this.phase === 'prep') {
+      this.timer -= dt;
       if (this.timer <= 0) {
         this._startWaveBattle();
       }
     } else if (this.phase === 'battle') {
-      this._updateCombat(dt);
+      this.timer -= simDt;
+      this._updateCombat(simDt);
       this._hudDirtyTimer += rawDt;
       if (this._hudDirtyTimer >= 0.35) {
         this._hudDirtyTimer = 0;
@@ -1159,7 +1166,7 @@ export class GameSimulation {
 
   _startWaveBattle() {
     this.phase = 'battle';
-    this.timer = 110;
+    this.timer = 95;
     sfx.waveHorn();
 
     // Auto-MEGA Evolution (-ta style) ONLY if enabled AND unit is Lv.100 MAX matching this wave's awakened pedestals!
@@ -1186,8 +1193,8 @@ export class GameSimulation {
       const waveIdx = Math.min(SURVIVAL_WAVES.length - 1, this.wave - 1);
       const baseTypeId = SURVIVAL_WAVES[waveIdx] || 'ember_hound_1';
       const baseDef = UNITS[baseTypeId] || UNITS.ember_hound_1;
-      const packCount = Math.min(34, 12 + Math.floor(this.wave * 1.3));
-      const scaleMult = 1 + (this.wave - 1) * 0.24;
+      const packCount = Math.min(30, 10 + Math.floor(this.wave * 1.15));
+      const scaleMult = 1 + (this.wave - 1) * 0.19;
       for (const p of this.players) {
         if (p.dead) continue;
         for (let k = 0; k < packCount; k++) {
@@ -1199,7 +1206,7 @@ export class GameSimulation {
           const enemy = this._makeBattleActor(p, fakeSrc, 'enemy');
           enemy.maxHp = Math.round(baseDef.hp * scaleMult);
           enemy.hp = enemy.maxHp;
-          enemy.dmg = Math.round(baseDef.dmg * (1 + (this.wave - 1) * 0.18));
+          enemy.dmg = Math.round(baseDef.dmg * (1 + (this.wave - 1) * 0.14));
           p.enemies.push(enemy);
         }
       }
@@ -1325,13 +1332,15 @@ export class GameSimulation {
   }
 
   _updateCombat(dt) {
+    const humanDone = this.human.dead || this.human.enemies.length === 0;
     for (const p of this.players) {
       if (p.dead) continue;
+      const laneDt = (!p.isHuman && humanDone) ? Math.min(0.08, dt * 2.2) : dt;
 
       for (let i = p.hazards.length - 1; i >= 0; i--) {
         const hz = p.hazards[i];
-        hz.life -= dt;
-        hz.tick -= dt;
+        hz.life -= laneDt;
+        hz.tick -= laneDt;
         if (hz.tick <= 0) {
           hz.tick = 0.48;
           const victims = hz.side === 'ally' ? p.enemies : p.clones;
@@ -1357,9 +1366,9 @@ export class GameSimulation {
 
       for (let i = p.projectiles.length - 1; i >= 0; i--) {
         const pr = p.projectiles[i];
-        pr.x += pr.vx * dt;
-        pr.y += pr.vy * dt;
-        pr.life -= dt;
+        pr.x += pr.vx * laneDt;
+        pr.y += pr.vy * laneDt;
+        pr.life -= laneDt;
         if (pr.school === 'fire' && Math.random() < 0.35) {
           pushVfx(p, { kind: 'flame_puff', x: pr.x, y: pr.y, vx: 0, vy: -18, r: 4, life: 0.2, maxLife: 0.2 });
         } else if (pr.school === 'ice' && Math.random() < 0.35) {
@@ -1375,8 +1384,8 @@ export class GameSimulation {
         }
       }
 
-      this._stepArmy(p, p.clones, p.enemies, dt, 'ally', false);
-      this._stepArmy(p, p.enemies, p.clones, dt, 'enemy', false);
+      this._stepArmy(p, p.clones, p.enemies, laneDt, 'ally', false);
+      this._stepArmy(p, p.enemies, p.clones, laneDt, 'enemy', false);
 
       this._cleanupDead(p, p.clones, p.enemies, 'ally');
       this._cleanupDead(p, p.enemies, p.clones, 'enemy');
@@ -1484,7 +1493,7 @@ export class GameSimulation {
           const school = u.school || 'normal';
           const style = SCHOOL_STYLE[school] || SCHOOL_STYLE.normal;
 
-          u.energy = Math.min(u.maxEnergy, (u.energy || 0) + (def.isMega ? 34 : def.legendary ? 28 : 24));
+          u.energy = Math.min(u.maxEnergy, (u.energy || 0) + (def.isMega ? 26 : def.legendary ? 22 : 18));
           const triggerUlt = u.energy >= u.maxEnergy;
 
           if (triggerUlt) {
@@ -1580,7 +1589,7 @@ export class GameSimulation {
       if (wounded.length > 0) {
         const tgt = wounded[0];
         const pct = tier >= 2 ? 0.10 : 0.07;
-        const healAmt = Math.max(12, Math.round(tgt.maxHp * pct * (this.timer < 70 ? 0.5 : 1)));
+        const healAmt = Math.max(12, Math.round(tgt.maxHp * pct * (this.timer < 62 ? 0.5 : 1)));
         tgt.hp = Math.min(tgt.maxHp, tgt.hp + healAmt);
         pushVfx(lanePlayer, { kind: 'heal_beam', x: u.x, y: u.y - 10, x2: tgt.x, y2: tgt.y - 8, life: 0.34, maxLife: 0.34 });
         pushVfx(lanePlayer, { kind: 'heal_plus', x: tgt.x, y: tgt.y - 14, vy: -28, life: 0.42, maxLife: 0.42 });
@@ -1612,6 +1621,7 @@ export class GameSimulation {
         }
       }
 
+      const dmgScale = this.combatDmgScale || 0.78;
       let fxCount = 0;
       for (const f of livingFoes) {
         const fDef = UNITS[f.typeId];
@@ -1619,7 +1629,7 @@ export class GameSimulation {
         const isLowerLvl = !f.isPlazaBoss && fDef.lvl < def.lvl * 0.65;
         const lowLvlMult = isLowerLvl ? (isFireSpirit || tier >= 3 ? 3.2 : 2.6) : 1.0;
         const elMult = getTypeMultiplier(def.atk, fDef.def);
-        const tickDmg = Math.max(4, Math.round(u.dmg * baseFactor * lowLvlMult * (0.65 + 0.35 * elMult)));
+        const tickDmg = Math.max(3, Math.round(u.dmg * baseFactor * lowLvlMult * (0.65 + 0.35 * elMult) * dmgScale));
 
         f.hp -= tickDmg;
         f.burnTimer = Math.max(f.burnTimer, tier >= 3 ? 3.2 : 2.2);
@@ -1656,7 +1666,7 @@ export class GameSimulation {
       for (const f of targets) {
         const fDef = UNITS[f.typeId];
         const lowMult = (!f.isPlazaBoss && fDef && fDef.lvl < def.lvl * 0.65) ? 2.2 : 1.0;
-        const zapDmg = Math.max(8, Math.round(u.dmg * (0.55 + tier * 0.16) * lowMult));
+        const zapDmg = Math.max(6, Math.round(u.dmg * (0.55 + tier * 0.16) * lowMult * (this.combatDmgScale || 0.78)));
         f.hp -= zapDmg;
         f.shockTimer = Math.max(f.shockTimer, 1.2);
         if (tier >= 2 && !f.isPlazaBoss) f.stunTimer = Math.max(f.stunTimer, 0.35);
@@ -1681,7 +1691,7 @@ export class GameSimulation {
       for (const f of hits) {
         const fDef = UNITS[f.typeId];
         const lowMult = (!f.isPlazaBoss && fDef && fDef.lvl < def.lvl * 0.65) ? 2.2 : 1.0;
-        const frostDmg = Math.max(5, Math.round(u.dmg * (0.34 + tier * 0.12) * lowMult));
+        const frostDmg = Math.max(4, Math.round(u.dmg * (0.34 + tier * 0.12) * lowMult * (this.combatDmgScale || 0.78)));
         f.hp -= frostDmg;
         f.slowTimer = Math.max(f.slowTimer, 2.0);
         f.lastAttacker = u;
@@ -1709,7 +1719,7 @@ export class GameSimulation {
         f.armorShred = Math.min(8, (f.armorShred || 0) + tier);
         const fDef = UNITS[f.typeId];
         const lowMult = (!f.isPlazaBoss && fDef && fDef.lvl < def.lvl * 0.65) ? 2.2 : 1.0;
-        let vDmg = Math.max(8, Math.round(u.dmg * (0.48 + tier * 0.16) * lowMult));
+        let vDmg = Math.max(6, Math.round(u.dmg * (0.48 + tier * 0.16) * lowMult * (this.combatDmgScale || 0.78)));
         if (!f.isPlazaBoss && f.hp / Math.max(1, f.maxHp) <= execPct) {
           vDmg = Math.max(vDmg, Math.round(f.hp + 10));
           if (lanePlayer.isHuman && u.side === 'ally' && lanePlayer.floatTexts.length < 28) {
@@ -1736,7 +1746,7 @@ export class GameSimulation {
         if (Math.hypot(f.x - u.x, f.y - u.y) <= rad) {
           const fDef = UNITS[f.typeId];
           const lowMult = (!f.isPlazaBoss && fDef && fDef.lvl < def.lvl * 0.65) ? 2.2 : 1.0;
-          const qDmg = Math.max(8, Math.round(u.dmg * (0.55 + tier * 0.18) * lowMult));
+          const qDmg = Math.max(6, Math.round(u.dmg * (0.55 + tier * 0.18) * lowMult * (this.combatDmgScale || 0.78)));
           f.hp -= qDmg;
           if (!f.isPlazaBoss) f.stunTimer = Math.max(f.stunTimer, tier >= 3 ? 0.8 : 0.5);
           f.hitFlash = 0.1;
@@ -1754,7 +1764,7 @@ export class GameSimulation {
       pushVfx(lanePlayer, { kind: 'ring', x: u.x, y: u.y, r: rad, color: '#4ade80', life: 0.42, maxLife: 0.42, lineWidth: 2.8 });
       for (const a of myArmy) {
         if (a.hp > 0 && a.hp < a.maxHp && Math.hypot(a.x - u.x, a.y - u.y) <= rad) {
-          const hAmt = Math.round(a.maxHp * (0.06 + tier * 0.03) * (this.timer < 70 ? 0.5 : 1));
+          const hAmt = Math.round(a.maxHp * (0.06 + tier * 0.03) * (this.timer < 62 ? 0.5 : 1));
           a.hp = Math.min(a.maxHp, a.hp + hAmt);
           pushVfx(lanePlayer, { kind: 'heal_plus', x: a.x, y: a.y - 12, vy: -30, life: 0.42, maxLife: 0.42 });
         }
@@ -1762,7 +1772,7 @@ export class GameSimulation {
       const pushDir = u.side === 'ally' ? 1 : -1;
       for (const f of livingFoes) {
         if (Math.hypot(f.x - u.x, f.y - u.y) <= rad * 0.85) {
-          const sDmg = Math.max(5, Math.round(u.dmg * (0.35 + tier * 0.12)));
+          const sDmg = Math.max(4, Math.round(u.dmg * (0.35 + tier * 0.12) * (this.combatDmgScale || 0.78)));
           f.hp -= sDmg;
           if (!f.isPlazaBoss) {
             f.y = Math.max(ZONES.battleTop + 14, Math.min(ZONES.battleBottom - 12, f.y + pushDir * (12 + tier * 5)));
@@ -1820,15 +1830,15 @@ export class GameSimulation {
         .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp));
       if (wounded.length > 0) {
         const targetAlly = wounded[0];
-        const healAmt = Math.round((u.dmg * 1.15 + targetAlly.maxHp * 0.045) * (this.timer < 70 ? 0.5 : 1));
+        const healAmt = Math.round((u.dmg * 1.15 + targetAlly.maxHp * 0.045) * (this.timer < 62 ? 0.5 : 1));
         targetAlly.hp = Math.min(targetAlly.maxHp, targetAlly.hp + healAmt);
         pushVfx(lanePlayer, { kind: 'heal_beam', x: u.x, y: u.y - 10, x2: targetAlly.x, y2: targetAlly.y - 8, life: 0.36, maxLife: 0.36 });
         pushVfx(lanePlayer, { kind: 'heal_plus', x: targetAlly.x + (Math.random() - 0.5) * 14, y: targetAlly.y - 12, vy: -32, life: 0.48, maxLife: 0.48 });
       }
-      const spd = 400;
+      const spd = 330;
       lanePlayer.projectiles.push({
         x: u.x + nx * 12, y: u.y - 8 + ny * 10, vx: nx * spd, vy: ny * spd,
-        life: dist / spd + 0.14, color: style.main, school, radius: 5.0,
+        life: dist / spd + 0.18, color: style.main, school, radius: 5.0,
         attacker: u, target: nearest, aoe: false, isUlt: false,
       });
       return;
@@ -1916,11 +1926,11 @@ export class GameSimulation {
         pushVfx(lanePlayer, { kind: 'lightning', x: u.x, y: u.y - 12, x2: nearest.x, y2: nearest.y - 8, color: '#ffe14d', life: 0.22, maxLife: 0.22 });
         this._applyHit(lanePlayer, u, nearest, u.traits.includes('aoe'), false);
       } else {
-        const spd = school === 'ice' ? 450 : 405;
+        const spd = school === 'ice' ? 370 : 335;
         lanePlayer.projectiles.push({
           x: u.x + nx * 14, y: u.y - 8 + ny * 10,
           vx: nx * spd, vy: ny * spd,
-          life: dist / spd + 0.14, color: style.main, school,
+          life: dist / spd + 0.18, color: style.main, school,
           radius: def.isMega ? 7.8 : (def.legendary ? 6.8 : 5.0),
           attacker: u, target: nearest, aoe: u.traits.includes('aoe'), isUlt: false,
         });
@@ -2038,7 +2048,7 @@ export class GameSimulation {
         .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))
         .slice(0, def.isMega ? 6 : (sk === 'forest_sanctuary' ? 5 : 3));
       for (const a of wounded) {
-        const healAmt = Math.round((u.dmg * 1.65 + a.maxHp * 0.09) * (this.timer < 70 ? 0.5 : 1));
+        const healAmt = Math.round((u.dmg * 1.65 + a.maxHp * 0.09) * (this.timer < 62 ? 0.5 : 1));
         a.hp = Math.min(a.maxHp, a.hp + healAmt);
         pushVfx(lanePlayer, { kind: 'heal_beam', x: u.x, y: u.y - 10, x2: a.x, y2: a.y - 8, life: 0.45, maxLife: 0.45 });
         pushVfx(lanePlayer, { kind: 'ring', x: a.x, y: a.y, r: 36, color: '#4ade80', life: 0.4, maxLife: 0.4, lineWidth: 2.6 });
@@ -2205,9 +2215,9 @@ export class GameSimulation {
       ? 1 - (0.06 * armor) / (1 + 0.06 * armor)
       : 2 - Math.pow(0.94, -armor);
 
-    const overtimeMult = (this.phase === 'battle' && this.timer < 68) ? (1 + (68 - this.timer) * 0.045) : 1.0;
+    const overtimeMult = (this.phase === 'battle' && this.timer < 62) ? (1 + (62 - this.timer) * 0.036) : 1.0;
     const isCrit = attacker.traits.includes('crit') && Math.random() < (attacker.frenzyTimer > 0 ? 0.45 : 0.25);
-    let dmg = Math.max(1, Math.round(attacker.dmg * (1 + teamAtkBonus) * powerMult * overtimeMult * mult * armorMult * (isCrit ? 2.0 : 1.0)));
+    let dmg = Math.max(1, Math.round(attacker.dmg * (this.combatDmgScale || 0.78) * (1 + teamAtkBonus) * powerMult * overtimeMult * mult * armorMult * (isCrit ? 2.0 : 1.0)));
 
     // Light single-target debuffer troop (slow + gentle armor sunder up to -2)
     if (attacker.passiveId === 'light_debuff' && attacker.passiveTier >= 1) {
@@ -2228,7 +2238,7 @@ export class GameSimulation {
     target.hp -= dmg;
     target.hitFlash = 0.13;
     target.lastAttacker = attacker;
-    target.energy = Math.min(target.maxEnergy, (target.energy || 0) + 9);
+    target.energy = Math.min(target.maxEnergy, (target.energy || 0) + 6);
     this._recordDamage(lanePlayer, attacker, dmg);
 
     if (!target.isPlazaBoss) {
@@ -2354,14 +2364,14 @@ export class GameSimulation {
               this._broadcast(`🏆 成功守住！【${u.title || uDef.name}】被你的军团斩杀，赢得 +${reward}G${bonusStr}！`);
             }
           } else {
-            const cap = 160 + this.wave * 40;
+            const cap = 110 + this.wave * 28;
             if (lanePlayer.waveBountyEarned < cap) {
-              const bounty = uDef.isMega ? 25 : (uDef.isMaxNormal ? 12 : (uDef.stage >= 2 ? 6 : 3));
+              const bounty = uDef.isMega ? 20 : (uDef.isMaxNormal ? 10 : (uDef.stage >= 2 ? 5 : 2));
               lanePlayer.gold += bounty;
               lanePlayer.waveBountyEarned += bounty;
               if (lanePlayer.isHuman) {
-                if (lanePlayer.floatTexts.length < 28 && (bounty >= 6 || Math.random() < 0.42)) {
-                  this._addFloat(lanePlayer, u.x, u.y - 20, `+${bounty}G`, '#ffe082', bounty >= 12);
+                if (lanePlayer.floatTexts.length < 28 && (bounty >= 5 || Math.random() < 0.42)) {
+                  this._addFloat(lanePlayer, u.x, u.y - 20, `+${bounty}G`, '#ffe082', bounty >= 10);
                 }
                 if (Math.random() < 0.35) sfx.coin();
               }
@@ -2505,8 +2515,9 @@ export class GameSimulation {
       }
 
       const underCap = this.wave <= this.incomeCapWave;
-      const incomeMult = Math.min(this.wave, 12);
-      if (underCap) p.gold += this.config.income * incomeMult;
+      const incomeScale = Math.min(10, 0.75 + this.wave * 0.55);
+      const waveIncome = Math.round(this.config.income * incomeScale);
+      if (underCap) p.gold += waveIncome;
       const interest = Math.floor((p.gold * this.interestPct) / 100);
       p.gold += interest;
       if (p.isHuman) this.totalInterestEarned += interest;
@@ -2530,7 +2541,7 @@ export class GameSimulation {
     this.phase = 'prep';
     this.timer = this.wavePrepSec;
 
-    // Rotate MEGA Altar (4 of 7 stone pedestals awaken each wave!)
+    // Rotate MEGA Altar (all 7 stone pedestals full, rotating THIS match's 8 random cores!)
     if (this.config.megaAltar) this._rotateMegaAltar();
     // Spawn a fresh hidden Mystic Egg somewhere across the 10 lanes or Central Plaza!
     if (this.config.hunt) this._spawnMysticEgg();
@@ -2548,8 +2559,9 @@ export class GameSimulation {
 
     if (!bossPreparedNow) {
       const settledWave = this.wave - 1;
+      const settledIncome = Math.round(this.config.income * Math.min(10, 0.75 + settledWave * 0.55));
       const incomeMsg = settledWave <= this.incomeCapWave
-        ? `+${this.config.income * Math.min(settledWave, 12)}G`
+        ? `+${settledIncome}G`
         : `停薪期`;
       const eggMsg = this.config.hunt ? ' · 神秘灵蛋已藏匿全图' : '';
       const bossHint = this.wave === this.bossUnlockWave - 1 ? ' · 下波起魔窟霸主降临!' : '';
@@ -2561,12 +2573,12 @@ export class GameSimulation {
   }
 
   _runAIPrep(p, isOpening) {
-    // 3 measured AI playstyles paced slowly so early waves feel approachable & late waves build up into thrilling 20+ wave showdowns!
+    // Unhurried slow-burn AI playstyles so early waves feel calm & gradual, building steadily toward Wave 10–25+ showdowns!
     const style = p.idx % 3;
-    const baseOpen = style === 0 ? randInt(4, 5) : (style === 1 ? randInt(5, 6) : randInt(3, 5));
-    const targetCount = Math.min(18, isOpening ? baseOpen : Math.min(18, 5 + Math.floor(this.wave * 0.72)));
+    const baseOpen = style === 0 ? randInt(3, 4) : (style === 1 ? randInt(4, 5) : 3);
+    const targetCount = Math.min(16, isOpening ? baseOpen : Math.min(16, 4 + Math.floor(this.wave * 0.58)));
 
-    const catchReserve = isOpening ? Math.floor(p.gold * 0.52) : (this.wave <= 5 ? 140 : 40);
+    const catchReserve = isOpening ? Math.floor(p.gold * 0.58) : (this.wave <= 6 ? 160 : 50);
     let safety = 0;
     while (p.owned.length < targetCount && p.wilds.length > 0 && safety < 16) {
       safety++;
@@ -2575,7 +2587,7 @@ export class GameSimulation {
       for (let wi = 0; wi < p.wilds.length; wi++) {
         const d = UNITS[p.wilds[wi].typeId];
         if (!d) continue;
-        if (d.legendary && (p.hasLegendary || isOpening || this.wave < 5)) continue;
+        if (d.legendary && (p.hasLegendary || isOpening || this.wave < 7)) continue;
         if (p.gold - d.catchCost < catchReserve) continue;
         let sc = 10 + (this.isFamilyMegaEligible(d.family) ? 16 : 0) + (d.traits?.includes('aoe') ? 6 : 0) + (d.semiLegendary ? 12 : 0) + (d.legendary ? 22 : 0);
         sc += Math.random() * 7;
@@ -2593,11 +2605,11 @@ export class GameSimulation {
     }
 
     const altarNeedIds = new Set(this.megaOffers.filter(Boolean).map(o => o.needId));
-    const maxEvoOps = isOpening ? 1 : Math.min(16, 2 + Math.floor(this.wave * 0.85));
-    const maxAllowedStage = this.wave <= 4 ? 2 : 3;
+    const maxEvoOps = isOpening ? 0 : Math.min(10, 1 + Math.floor(this.wave * 0.55));
+    const maxAllowedStage = this.wave <= 6 ? 2 : 3;
     const reservePct = isOpening
-      ? 0.52
-      : (this.wave < 7 ? (style === 2 ? 0.34 : 0.22) : (this.wave < 12 ? 0.14 : 0.05));
+      ? 0.58
+      : (this.wave < 7 ? (style === 2 ? 0.40 : 0.30) : (this.wave < 13 ? 0.20 : 0.08));
     const reserve = Math.floor(p.gold * reservePct);
 
     let evoGuard = 0;
@@ -2610,7 +2622,7 @@ export class GameSimulation {
           const nd = nid ? UNITS[nid] : null;
           if (!nd || nd.isMega || nd.stage > maxAllowedStage) return null;
           if (p.gold - nd.cost < reserve) return null;
-          let prio = nd.stage === 2 ? 42 : (this.wave >= 6 ? 52 : 18);
+          let prio = nd.stage === 2 ? 42 : (this.wave >= 8 ? 50 : 14);
           if (nd.isMaxNormal && altarNeedIds.has(nd.id)) prio += 65;
           if (this.isFamilyMegaEligible(d.family)) prio += 28;
           if (d.legendary || d.semiLegendary) prio += 22;
@@ -2628,9 +2640,9 @@ export class GameSimulation {
       pick.u.hp = pick.u.maxHp;
     }
 
-    // AI STRICTLY follows the exact same awakened-pedestal MEGA Altar rule (starts Wave 7+, max 1/wave, capped at 3 MEGAs per AI!)
+    // AI STRICTLY follows the exact same 7-pedestal MEGA Altar rule (staggered naturally across Wave 10+, capped at 3 MEGAs per AI!)
     const aiMegaCount = p.owned.filter(u => UNITS[u.typeId]?.isMega).length;
-    if (this.config.megaAltar && this.wave >= 7 && aiMegaCount < 3 && this.megaOffers.length > 0) {
+    if (this.config.megaAltar && this.wave >= 10 && ((this.wave + p.idx) % 3 === 0) && aiMegaCount < 3 && this.megaOffers.length > 0) {
       let claimedThisWave = 0;
       for (const offer of this.megaOffers) {
         if (!offer || claimedThisWave >= 1) break;
