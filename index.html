@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
   <link rel="icon" href="assets/sprites/relic_seal.png" type="image/png" />
-  <link rel="stylesheet" href="css/style.css?v=10" />
+  <link rel="stylesheet" href="css/style.css?v=11" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
@@ -289,15 +289,15 @@
         <div id="army-group-list" class="sheet-scroll-list"></div>
       </div>
 
-      <!-- Sheet 2: Rotating 4-of-7 Stone Pedestals MEGA Evolution Altar -->
+      <!-- Sheet 2: Full 7-Pedestal Rotating MEGA Evolution Altar (8 Random Cores Per Match!) -->
       <div id="drawer-altar" class="game-sheet hidden">
         <div class="sheet-handle"></div>
         <div class="sheet-header">
           <div class="sheet-title-wrap">
             <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><polygon points="10,1.5 12.6,7.1 18.6,7.8 14.1,12 15.3,18 10,15 4.7,18 5.9,12 1.4,7.8 7.4,7.1" fill="currentColor"/></svg></span>
             <div>
-              <div class="sheet-title">本波超级进化祭坛（点亮4座石台）</div>
-              <div class="sheet-sub">全图仅8只核心可升满Lv.100超进（每波点亮4座，每种限1只）</div>
+              <div class="sheet-title">本波超级进化祭坛（7座石台全满）</div>
+              <div class="sheet-sub">每把随机抽取 8 只限定超进核心，7座石台每波轮换（每种限1只）</div>
             </div>
           </div>
           <div class="sheet-head-right">
@@ -306,7 +306,7 @@
           </div>
         </div>
         <div id="altar-slots-list" class="sheet-scroll-list"></div>
-        <div class="sheet-footer-chain">荒兽→雷霆→霜水→烈焰→翠毒→虚空→岩钢→荒兽 | 每波随机点亮 4 座石台</div>
+        <div class="sheet-footer-chain">荒兽→雷霆→霜水→烈焰→翠毒→虚空→岩钢→荒兽 | 每局随机8核 · 7座石台全满轮换</div>
       </div>
 
       <!-- Sheet 3: 2 Summoning Finder Totems -->
@@ -449,8 +449,8 @@
           <div class="config-toggles">
             <div class="toggle-item">
               <div>
-                <div class="toggle-title">超进石台祭坛</div>
-                <div class="toggle-desc">每波点亮4座 · 满级超进</div>
+                <div class="toggle-title">7座超进祭坛</div>
+                <div class="toggle-desc">每把随机8核 · 全满轮换</div>
               </div>
               <button id="toggle-altar" class="switch-btn on">开启</button>
             </div>
@@ -516,7 +516,7 @@
           </div>
           <div class="type-rules-grid">
             <div class="tr-box"><strong>克制循环：</strong>顺时针克制造成 <span class="gold-text">200% 伤害</span>，逆时针被克仅 <span class="red-text">50% 伤害</span>。</div>
-            <div class="tr-box"><strong>限定超级进化：</strong>全图仅 <b>8 只特定王牌核心</b>（野生园带 ✦ 标记）可升满 Lv.100 并在中央广场点亮的 4 座石台免费超进（每种限 1 只）；其余 37 只为兵种与精英。</div>
+            <div class="tr-box"><strong>每把随机 8 大超进：</strong>每局开局随机从 31 只候选王牌中抽取 <b>8 只本局限定超进核心</b>（带 ✦ 标记），中央广场 <b>7 座石台全满轮换</b>（每种限 1 只），局局不同！</div>
             <div class="tr-box"><strong>第10波魔窟霸主 &amp; 全图寻蛋：</strong>第10波起中央法阵每波向全图存活玩家派出由弱到强渐进升级的魔窟霸主，击杀赢赏金、后期决胜负；双指可自由缩放全图10大秘境手动寻蛋！</div>
           </div>
         </div>
@@ -530,8 +530,8 @@
           <div class="sheet-title-wrap">
             <span class="sheet-crest gold"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 3.5h9.5a2 2 0 012 2v11H6a2 2 0 00-2 2v-15z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 15.5h11.5M7.5 7.5h5M7.5 10.5h3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
             <div>
-              <div class="sheet-title">灵兽图鉴 · 兵种定位 &amp; 8大超进核心</div>
-              <div class="sheet-sub">仅8只核心可满级超进（每波点亮4座石台）· 兵种含小幅光环、短时提速与常规战兵</div>
+              <div class="sheet-title">灵兽图鉴 · 每把随机8大超进核心</div>
+              <div id="codex-modal-sub" class="sheet-sub">每局开局随机抽取8只限定超进核心（局局不同！）· 7座石台全满轮换</div>
             </div>
           </div>
           <button class="sheet-close" data-close="modal-codex" aria-label="关闭">✕</button>
@@ -542,6 +542,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=10"></script>
+  <script type="module" src="js/main.js?v=11"></script>
 </body>
 </html>

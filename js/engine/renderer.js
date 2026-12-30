@@ -290,6 +290,7 @@ export class GameRenderer {
   }
 
   render(sim, viewState, dt) {
+    this._currentSim = sim;
     this.time += dt;
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 24);
 
@@ -1107,10 +1108,12 @@ export class GameRenderer {
     // 6. Clutter-Free Minimal Badges (NO creature names on the battlefield — keeps late-game swarms ultra-clean!)
     if (!u.skipLabel) {
       const ly = y + half * 0.52 + 8;
+      const canFamilyMega = this._currentSim
+        ? this._currentSim.isFamilyMegaEligible(def.family)
+        : Boolean(def.familyMegaId);
 
       if (isWild && !u.isPlazaBoss) {
-        // Wild Pen: tiny price coin badge only (✦ marks the 8 rare MEGA-eligible cores, ★ marks Mythics)
-        const canFamilyMega = Boolean(def.familyMegaId);
+        // Wild Pen: tiny price coin badge only (✦ marks THIS match's random 8 MEGA cores, ★ marks Mythics)
         const prefix = def.legendary ? '★' : (canFamilyMega ? '✦' : '');
         const pricePart = `${prefix}${def.catchCost}G`;
         ctx.font = (def.legendary || canFamilyMega)
@@ -1138,7 +1141,7 @@ export class GameRenderer {
         // Battle / Prep: ZERO names on regular units; only crisp minimal crown/tier pips on Boss, MEGA, and Lv.100 allies!
         const badgeTxt = u.isPlazaBoss
           ? `☠ ${u.title || '魔窟霸主'}`
-          : (def.isMega ? '★ MEGA' : (def.familyMegaId ? '✦ Lv.100' : 'Lv.100'));
+          : (def.isMega ? '★ MEGA' : (canFamilyMega ? '✦ Lv.100' : 'Lv.100'));
         ctx.font = (u.isPlazaBoss || def.isMega)
           ? '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif'
           : '800 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
@@ -1460,7 +1463,7 @@ export class GameRenderer {
       ctx.textAlign = 'center';
       const landmarks = [
         { x: strip.x + westW * 0.5, y: strip.y + strip.h - 42, txt: '星辉秘泉 · 遗迹西翼', col: '#93e5ff', border: 'rgba(114, 224, 255, 0.55)' },
-        { x: core.x + 975,          y: core.y + 84,          txt: '★ 超进神坛 · 每波4座点亮', col: '#ffe58f', border: 'rgba(255, 224, 102, 0.72)' },
+        { x: core.x + 975,          y: core.y + 84,          txt: '★ 7座超进神坛 · 本局8核轮换', col: '#ffe58f', border: 'rgba(255, 224, 102, 0.72)' },
         { x: eastX + eastW * 0.5,   y: strip.y + strip.h - 42, txt: '黄金晶殿 · 遗迹东翼', col: '#ffd98a', border: 'rgba(244, 196, 78, 0.55)' },
       ];
       for (const lm of landmarks) {

@@ -5,6 +5,7 @@
 import {
   ELEMENTS,
   ELEMENT_CYCLE,
+  MATCH_MEGA_COUNT,
   MEGA_ALTAR_POOL,
   MEGA_ALTAR_SLOTS,
   PLAZA_BOSS_ROSTER,
@@ -119,8 +120,12 @@ export class GameSimulation {
     this.goldReserve = 0;
     this._hudDirtyTimer = 0;
 
-    // Authentic PC 7-Pedestal Rotating MEGA Evolution Altar (refreshes every wave!)
+    // Dynamic Per-Match 8 MEGA Cores (freshly randomized every match!) + Full 7-Pedestal Rotation (ZERO empty pedestals!)
+    this.matchMegaPool = [];
+    this.matchMegaFamilies = new Set();
     this.megaOffers = [];
+    this.restingMegaOffer = null;
+    this._rollMatchMegaPool();
 
     // Hidden Mystic Egg Hunt (NO radar cheat, NO minimap spoiler — player zooms/pans across full world to find it!)
     this.mysticEgg = null;
@@ -149,9 +154,7 @@ export class GameSimulation {
 
     const hb = this.human.biome;
     this._broadcast(
-      this.config.mode === 'fast_duel'
-        ? `🔥 已降临 P${this.humanIdx + 1}【${hb.name}】！双指可拉小看全图10大场景与寻蛋，第10波起全图霸主来袭！`
-        : `🔥 已降临 P${this.humanIdx + 1}【${hb.name}】！可自由缩放全图观察对手与寻蛋，升满Lv.100命中祭坛可🌟超进！`
+      `🔥 已降临 P${this.humanIdx + 1}【${hb.name}】！本局已随机抽取 8 只限定超进核心，7 座石台全满轮换，第10波起魔窟霸主来袭！`
     );
   }
 
@@ -221,9 +224,16 @@ export class GameSimulation {
   // Place wild creatures cleanly on tidy, non-overlapping anchored spots inside the stone floor (NO wall clipping!)
   _spawnWildsForPlayer(p, count, seedShowcase = false) {
     const maxWilds = 22;
-    const guaranteed = seedShowcase
-      ? ['ash_imp_1', 'cinder_fox_1', 'mag_coil_1', 'spark_lynx_1', 'frost_golem_1', 'war_bear_1', 'bloom_spirit_1', 'volt_orb_1']
-      : [];
+    let guaranteed = [];
+    if (seedShowcase) {
+      // Seed 3 of THIS match's randomly rolled Lv.1 MEGA cores + balanced supporting troops so Wave 1 immediately feels exciting!
+      const matchLv1Cores = this.matchMegaPool
+        .filter(m => m.isLv1Core && UNITS[`${m.family}_1`])
+        .map(m => `${m.family}_1`);
+      const shuffledCores = [...matchLv1Cores].sort(() => Math.random() - 0.5).slice(0, 3);
+      const supportStarters = ['cinder_fox_1', 'spark_lynx_1', 'war_bear_1', 'bloom_spirit_1', 'volt_orb_1'];
+      guaranteed = [...new Set([...shuffledCores, ...supportStarters])].slice(0, 8);
+    }
 
     // Precompute clean 6x4 grid strictly inside the playable Upper Wild Pen floor!
     const cols = 6;
@@ -291,45 +301,93 @@ export class GameSimulation {
     }
   }
 
-  // ==================== 7-PEDESTAL ROTATING MEGA ALTAR (4 AWAKENED / 3 DORMANT PER WAVE!) ====================
+  // ==================== PER-MATCH RANDOM 8 MEGA POOL & FULL 7-PEDESTAL ROTATION ====================
 
-  _rotateMegaAltar() {
-    const humanMaxIds = new Set(
-      (this.human?.owned || [])
-        .map(u => u.typeId)
-        .filter(id => UNITS[id]?.isMaxNormal)
-    );
+  _rollMatchMegaPool() {
+    const shuffle = arr => {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = randInt(0, i);
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    };
 
-    const eligible = MEGA_ALTAR_POOL.filter(c =>
-      !c.isElite || this.wave >= 7 || humanMaxIds.has(c.needId)
-    );
-    const shuffledPool = [...eligible];
-    for (let i = shuffledPool.length - 1; i > 0; i--) {
-      const j = randInt(0, i);
-      [shuffledPool[i], shuffledPool[j]] = [shuffledPool[j], shuffledPool[i]];
+    const chosen = [];
+    const chosenFams = new Set();
+    const shuffledEls = shuffle(ELEMENT_CYCLE);
+
+    // 1. Pick 1 random MEGA candidate per each of the 7 elements (ensures >= 4-5 growable Lv.1 cores + 2-3 rare elites!)
+    shuffledEls.forEach((elKey, idx) => {
+      const byEl = MEGA_ALTAR_POOL.filter(c => c.el === elKey && !c.isRelic && !chosenFams.has(c.family));
+      const lv1List = byEl.filter(c => c.isLv1Core);
+      const eliteList = byEl.filter(c => !c.isLv1Core);
+      let pickPool = byEl;
+      if (idx < 4 && lv1List.length > 0) {
+        pickPool = lv1List; // Guarantee at least 4 accessible Lv.1 growable MEGA cores every match!
+      } else if (idx < 6 && eliteList.length > 0 && Math.random() < 0.65) {
+        pickPool = eliteList; // Exciting mix of Mythic / Semi-Mythic aces!
+      }
+      if (pickPool.length > 0) {
+        const pick = pickPool[randInt(0, pickPool.length - 1)];
+        chosen.push(pick);
+        chosenFams.add(pick.family);
+      }
+    });
+
+    // 2. Pick the 8th wild-card MEGA core randomly from all remaining candidates (including hidden Egg Relics!)
+    const remaining = shuffle(MEGA_ALTAR_POOL.filter(c => !chosenFams.has(c.family)));
+    while (chosen.length < MATCH_MEGA_COUNT && remaining.length > 0) {
+      const pick = remaining.pop();
+      chosen.push(pick);
+      chosenFams.add(pick.family);
     }
 
-    // Light up 4 random distinct stone pedestals out of the 7 plinths each wave (other 3 rest dormant!)
-    const activeCount = Math.min(4, shuffledPool.length);
-    const pedestalIndices = [0, 1, 2, 3, 4, 5, 6];
-    for (let i = pedestalIndices.length - 1; i > 0; i--) {
-      const j = randInt(0, i);
-      [pedestalIndices[i], pedestalIndices[j]] = [pedestalIndices[j], pedestalIndices[i]];
-    }
-
-    const slots = Array(7).fill(null);
-    for (let k = 0; k < activeCount; k++) {
-      const slotIdx = pedestalIndices[k];
-      slots[slotIdx] = { slotIdx, ...shuffledPool[k] };
-    }
-    this.megaOffers = slots;
+    this.matchMegaPool = chosen.slice(0, MATCH_MEGA_COUNT);
+    this.matchMegaFamilies = new Set(this.matchMegaPool.map(c => c.family));
   }
 
-  // Check if a specific Lv.100 MAX unit matches one of THIS wave's awakened MEGA pedestals (and player doesn't already own that MEGA!)
+  isFamilyMegaEligible(familyOrUnit) {
+    if (!familyOrUnit) return false;
+    const fam = typeof familyOrUnit === 'string'
+      ? (UNITS[familyOrUnit]?.family || familyOrUnit)
+      : (familyOrUnit.family || UNITS[familyOrUnit.typeId]?.family);
+    return Boolean(fam && this.matchMegaFamilies.has(fam));
+  }
+
+  getMatchMegaDefForUnit(unitOrDef) {
+    const def = typeof unitOrDef === 'string' ? UNITS[unitOrDef] : (unitOrDef?.typeId ? UNITS[unitOrDef.typeId] : unitOrDef);
+    if (!def || !def.familyMegaId || !this.matchMegaFamilies.has(def.family)) return null;
+    return UNITS[def.familyMegaId] || null;
+  }
+
+  // ALL 7 stone pedestals are ALWAYS FILLED (zero missing/empty slots!), rotating 7 out of THIS match's 8 random MEGA cores every wave!
+  _rotateMegaAltar() {
+    if (this.matchMegaPool.length === 0) this._rollMatchMegaPool();
+    const prevRestFam = this.restingMegaOffer?.family || null;
+
+    // Pick which 1 of the 8 rests this wave (avoiding resting the exact same core two waves in a row!)
+    const restCandidates = this.matchMegaPool.filter(c => c.family !== prevRestFam);
+    const restPick = (restCandidates.length > 0 ? restCandidates : this.matchMegaPool)[randInt(0, Math.max(0, (restCandidates.length || this.matchMegaPool.length) - 1))];
+    const activeSeven = this.matchMegaPool.filter(c => c.family !== restPick.family).slice(0, 7);
+
+    // Shuffle pedestal placement across all 7 stone plinths so every wave feels alive
+    for (let i = activeSeven.length - 1; i > 0; i--) {
+      const j = randInt(0, i);
+      [activeSeven[i], activeSeven[j]] = [activeSeven[j], activeSeven[i]];
+    }
+
+    this.restingMegaOffer = restPick;
+    this.megaOffers = activeSeven.map((c, slotIdx) => ({ slotIdx, ...c }));
+  }
+
+  // Check if a specific Lv.100 MAX unit matches one of THIS wave's 7 occupied MEGA pedestals (and player doesn't already own that MEGA!)
   getMegaOfferForUnit(unitOrTypeId, player = this.human) {
     if (!this.config.megaAltar) return null;
     const typeId = typeof unitOrTypeId === 'string' ? unitOrTypeId : unitOrTypeId?.typeId;
     if (!typeId) return null;
+    const def = UNITS[typeId];
+    if (!def || !this.matchMegaFamilies.has(def.family)) return null;
     const offer = this.megaOffers.find(o => o && o.needId === typeId) || null;
     if (!offer) return null;
     if (player && player.owned.some(u => u.typeId === offer.megaId)) return null;
@@ -338,7 +396,7 @@ export class GameSimulation {
 
   findMaxedMatchForAltar(p, needId) {
     const needDef = UNITS[needId];
-    if (!needDef || !needDef.megaId) return null;
+    if (!needDef || !needDef.megaId || !this.matchMegaFamilies.has(needDef.family)) return null;
     // Authentic Unique MEGA rule: each player can own at most 1 copy of each MEGA species
     if (p.owned.some(u => u.typeId === needDef.megaId)) return null;
     return p.owned.find(u => u.typeId === needId) || null;
@@ -666,23 +724,23 @@ export class GameSimulation {
         this._broadcast(`${nextDef.passiveIcon} 【${nextDef.name} Lv.${nextDef.lvl}】被动觉醒【${nextDef.passiveName}】— ${nextDef.passiveShort}！`);
       }
     } else if (nextDef.isMaxNormal) {
-      if (nextDef.megaId) {
+      if (nextDef.megaId && this.isFamilyMegaEligible(nextDef.family)) {
         const activeOffer = this.getMegaOfferForUnit(nextDef.id);
         if (activeOffer) {
-          this._addFloat(p, u.x, u.y - 28, `🌟 满级且本波已刷新超进!`, '#ffe066', true);
+          this._addFloat(p, u.x, u.y - 28, `★ 满级且本波石台已上阵!`, '#ffe066', true);
           if (!silent) {
-            this._broadcast(`🌟 幸运命中！本波超进祭坛正刷新【${activeOffer.megaName}】，快点击立即超级进化！`);
+            this._broadcast(`★ 幸运命中！本波超进石台正展示【${activeOffer.megaName}】，快点击立即超级进化！`);
           }
         } else {
-          this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级！等祭坛刷新超进`, '#ffe082', true);
+          this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级！下波轮换上台`, '#ffe082', true);
           if (!silent) {
-            this._broadcast(`★ 【${nextDef.name}】已升至 Lv.100 满级！等中央广场 7 格祭坛刷新到它时即可免费🌟超级进化！`);
+            this._broadcast(`★ 【${nextDef.name}】已升至 Lv.100 满级（本局8大超进之一）！下波轮换上石台即可免费超进！`);
           }
         }
       } else {
-        this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级兵种（被动强化）`, '#93c5fd', true);
+        this._addFloat(p, u.x, u.y - 28, `★ Lv.100 满级兵种`, '#93c5fd', true);
         if (!silent) {
-          this._broadcast(`★ 【${nextDef.name}】已达满级 Lv.100（被动强化 MAX · 战术主力）！`);
+          this._broadcast(`★ 【${nextDef.name}】已达满级 Lv.100（本局非超进核心 · 战术主力）！`);
         }
       }
     } else {
@@ -693,10 +751,10 @@ export class GameSimulation {
     return true;
   }
 
-  // STRICT PC-AUTHENTIC DOUBLE-GATED MEGA EVOLUTION!
-  // Gate 0: Only curated MEGA-eligible core species can MEGA evolve (others cap at Lv.100 as supporting troops!)
+  // STRICT DOUBLE-GATED MEGA EVOLUTION:
+  // Gate 0: Unit's family MUST be one of THIS MATCH'S randomly rolled 8 MEGA cores!
   // Gate 1: Unit MUST be leveled to Lv.100 MAX (isMaxNormal === true)
-  // Gate 2: Unit MUST match one of THIS WAVE'S 7 rotating Central Plaza MEGA Pedestals!
+  // Gate 2: Unit MUST match one of THIS WAVE'S 7 occupied Central Plaza MEGA Pedestals!
   megaEvolveOwned(unitUid) {
     const p = this.human;
     const u = p.owned.find(o => o.uid === unitUid);
@@ -710,17 +768,17 @@ export class GameSimulation {
     if (curDef.isMega) {
       return { ok: false, reason: '已完成 MEGA 超级进化' };
     }
-    if (!curDef.familyMegaId) {
+    if (!curDef.familyMegaId || !this.isFamilyMegaEligible(curDef.family)) {
       sfx.catchFail();
-      const msg = `【${curDef.name}】为战术兵种（最高 Lv.100，无超级进化形态）`;
+      const msg = `【${curDef.name}】未入选本局随机 8 大超进核心（本局最高 Lv.100）`;
       this._broadcast(msg);
       return { ok: false, reason: msg };
     }
     if (!curDef.isMaxNormal || !curDef.megaId) {
       const maxDef = UNITS[curDef.familyMaxId];
       sfx.catchFail();
-      this._addFloat(p, u.x, u.y - 22, '🔒 需先升满 Lv.100!', '#ff8585', true);
-      const msg = `🔒 需先将【${curDef.name}】升满至【${maxDef ? maxDef.name : '满级'} Lv.100】，且中央广场本波刷新到对应超进位才可超级进化！`;
+      this._addFloat(p, u.x, u.y - 22, '需先升满 Lv.100!', '#ff8585', true);
+      const msg = `需先将【${curDef.name}】升满至【${maxDef ? maxDef.name : '满级'} Lv.100】，且命中中央广场本波 7 座石台才可超级进化！`;
       this._broadcast(msg);
       return { ok: false, reason: msg };
     }
@@ -733,7 +791,7 @@ export class GameSimulation {
     const expectedMega = UNITS[curDef.megaId];
     if (expectedMega && p.owned.some(o => o.typeId === expectedMega.id)) {
       sfx.catchFail();
-      const msg = `每种 MEGA 王牌限持有 1 只（你已拥有【${expectedMega.name}】），请培养其他系别超进核心！`;
+      const msg = `每种 MEGA 王牌限持有 1 只（你已拥有【${expectedMega.name}】），请培养本局其他超进核心！`;
       this._broadcast(msg);
       return { ok: false, reason: msg };
     }
@@ -741,8 +799,8 @@ export class GameSimulation {
     const offer = this.getMegaOfferForUnit(curDef.id);
     if (!offer) {
       sfx.catchFail();
-      this._addFloat(p, u.x, u.y - 22, '⏳ 本波祭坛未刷新!', '#f5c451', true);
-      const msg = `⏳ 本波中央广场 7 格超进祭坛未刷新【${curDef.name}】的超进位！每波都会重新刷新，请下波再查看！`;
+      this._addFloat(p, u.x, u.y - 22, '本波轮休 · 下波上台!', '#f5c451', true);
+      const msg = `【${curDef.name}】是本局8大超进核心，但本波正好轮休！下一波必定重新登上中央广场 7 座石台！`;
       this._broadcast(msg);
       return { ok: false, reason: msg };
     }
@@ -750,7 +808,6 @@ export class GameSimulation {
     const megaDef = UNITS[offer.megaId];
     if (!megaDef) return { ok: false, reason: '无超级进化形态' };
 
-    // FREE MEGA awakening upon matching both Lv.100 MAX + Current-Wave 7-Pedestal Rotation (just like WC3!)
     u.typeId = megaDef.id;
     u.invested = Math.max(u.invested, megaDef.cost);
     u.maxHp = this._calcMaxHp(p, megaDef);
@@ -761,8 +818,8 @@ export class GameSimulation {
     sfx.megaEvolve();
     spawnMegaBurst(p, u.x, u.y);
     if (this.cb.onShake) this.cb.onShake(10);
-    this._addFloat(p, u.x, u.y - 34, `🌟 超级进化 ${megaDef.name}!`, '#ffea75', true);
-    this._broadcast(`🌟 祭坛共鸣！满级【${curDef.name}】命中本波超进位，成功超级进化为【${megaDef.name} Lv.120】！！`);
+    this._addFloat(p, u.x, u.y - 34, `★ 超级进化 ${megaDef.name}!`, '#ffea75', true);
+    this._broadcast(`★ 祭坛共鸣！满级【${curDef.name}】命中本波石台，成功超级进化为【${megaDef.name} Lv.120】！！`);
     if (this.cb.onHudDirty) this.cb.onHudDirty();
     return { ok: true, unit: u, megaDef };
   }
@@ -772,8 +829,7 @@ export class GameSimulation {
     const offer = this.megaOffers[slotIdx];
     if (!offer) {
       sfx.click();
-      this._broadcast('✦ 此座石台本波处于休眠状态，请查看其余 4 座亮起金光的祭坛！');
-      return { ok: false, reason: '本波该石台休眠中' };
+      return { ok: false, reason: '无效祭坛位' };
     }
     if (this.phase === 'battle') {
       sfx.catchFail();
@@ -783,7 +839,7 @@ export class GameSimulation {
     const match = this.findMaxedMatchForAltar(this.human, offer.needId);
     if (!match) {
       sfx.catchFail();
-      this._broadcast(`🔒 需持有满级【${offer.needName} Lv.100】才能在本祭坛超级进化为【${offer.megaName}】！`);
+      this._broadcast(`需持有满级【${offer.needName} Lv.100】才能在本石台超级进化为【${offer.megaName}】！`);
       return { ok: false, reason: `未持有满级 ${offer.needName}` };
     }
     return this.megaEvolveOwned(match.uid);
@@ -807,15 +863,15 @@ export class GameSimulation {
       sfx.evolve();
       const finalDef = UNITS[u.typeId];
       if (finalDef?.isMaxNormal) {
-        if (finalDef.megaId) {
+        if (finalDef.megaId && this.isFamilyMegaEligible(finalDef.family)) {
           const offer = this.getMegaOfferForUnit(finalDef.id);
           this._broadcast(
             offer
-              ? `🌟 【${finalDef.name}】直冲满级且命中本波亮起的超进祭坛！快点击立即超级进化为【${offer.megaName}】！`
-              : `★ 【${finalDef.name}】已直冲 Lv.100 满级！等中央广场祭坛点亮它即可免费🌟超级进化！`
+              ? `★ 【${finalDef.name}】直冲满级且命中本波石台！快点击立即超级进化为【${offer.megaName}】！`
+              : `★ 【${finalDef.name}】已直冲 Lv.100 满级！本波正好轮休，下波上台即可免费超进！`
           );
         } else {
-          this._broadcast(`★ 【${finalDef.name}】已直冲 Lv.100 满级（战术兵种 MAX）！`);
+          this._broadcast(`★ 【${finalDef.name}】已直冲 Lv.100 满级（本局战术主力 MAX）！`);
         }
       }
       if (this.cb.onHudDirty) this.cb.onHudDirty();
@@ -2497,7 +2553,7 @@ export class GameSimulation {
         : `停薪期`;
       const eggMsg = this.config.hunt ? ' · 神秘灵蛋已藏匿全图' : '';
       const bossHint = this.wave === this.bossUnlockWave - 1 ? ' · 下波起魔窟霸主降临!' : '';
-      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 祭坛已点亮4座石台${eggMsg}${bossHint}${mvpText}`);
+      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 7座石台已轮换${eggMsg}${bossHint}${mvpText}`);
     }
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('prep');
@@ -2521,7 +2577,7 @@ export class GameSimulation {
         if (!d) continue;
         if (d.legendary && (p.hasLegendary || isOpening || this.wave < 5)) continue;
         if (p.gold - d.catchCost < catchReserve) continue;
-        let sc = 10 + (d.familyMegaId ? 14 : 0) + (d.traits?.includes('aoe') ? 6 : 0) + (d.semiLegendary ? 12 : 0) + (d.legendary ? 22 : 0);
+        let sc = 10 + (this.isFamilyMegaEligible(d.family) ? 16 : 0) + (d.traits?.includes('aoe') ? 6 : 0) + (d.semiLegendary ? 12 : 0) + (d.legendary ? 22 : 0);
         sc += Math.random() * 7;
         if (sc > bestScore) { bestScore = sc; bestIdx = wi; }
       }
@@ -2556,7 +2612,7 @@ export class GameSimulation {
           if (p.gold - nd.cost < reserve) return null;
           let prio = nd.stage === 2 ? 42 : (this.wave >= 6 ? 52 : 18);
           if (nd.isMaxNormal && altarNeedIds.has(nd.id)) prio += 65;
-          if (d.familyMegaId) prio += 28;
+          if (this.isFamilyMegaEligible(d.family)) prio += 28;
           if (d.legendary || d.semiLegendary) prio += 22;
           if (style === 0 && nd.stage === 3) prio += 14;
           return { u, nid, nd, prio: prio + Math.random() * 8 };

@@ -251,20 +251,33 @@ export const SPRITE_ANIM_STYLE = {
   shadow_blade: 'agile',
 };
 
-// Curated MEGA-Eligible Species (STRICTLY 15 specific iconic families out of 45!):
-// Strictly Curated 8 Iconic MEGA Aces (45 total families -> ONLY 8 can MEGA Evolve!):
-// 1 iconic Lv.1 growth core per each of the 7 elements + 1 ultra-rare hidden egg-relic apex (eclipse_overlord).
-// All other 37 families (supporting troops & elites) cap cleanly at Lv.100 so MEGA feels rare, exciting, and well-paced!
-export const MEGA_ELIGIBLE_FAMILIES = new Set([
-  'ash_imp',          // 1. Fire (烈焰)
-  'mag_coil',         // 2. Lightning (雷霆)
-  'frost_golem',      // 3. Water (霜水)
-  'thorn_ent',        // 4. Grass (翠毒)
-  'void_wraith',      // 5. Psychic (虚空)
-  'iron_titan',       // 6. Fighter (岩钢)
-  'stone_wyvern',     // 7. Normal (荒兽)
-  'eclipse_overlord', // 8. Hidden Egg Relic (秘境限定至高神)
+// Dynamic Per-Match MEGA Pool:
+// Every new match randomly selects STRICTLY 8 unique MEGA cores from these 31 iconic candidates
+// (2 Lv.1 cores + 1 Semi-Mythic + 1 Mythic per element across all 7 elements + 3 hidden Egg Relics),
+// so every single game plays differently while keeping MEGA strictly capped at 8 per match!
+export const MATCH_MEGA_COUNT = 8;
+
+export const MEGA_CANDIDATE_FAMILIES = new Set([
+  // 1. Fire (烈焰)
+  'ash_imp', 'ember_hound', 'flame_phoenix', 'inferno_wyrm',
+  // 2. Lightning (雷霆)
+  'mag_coil', 'spark_lynx', 'thunder_drake', 'storm_roc',
+  // 3. Water (霜水)
+  'frost_golem', 'glacier_drake', 'glacial_wolf', 'frost_phoenix',
+  // 4. Grass (翠毒)
+  'thorn_ent', 'venom_hydra', 'emerald_wyrm', 'verdant_lord',
+  // 5. Psychic (虚空)
+  'void_wraith', 'astral_mage', 'astral_dragon', 'void_sovereign',
+  // 6. Fighter (岩钢)
+  'iron_titan', 'steel_behemoth', 'steel_serpent', 'obsidian_god',
+  // 7. Normal (荒兽)
+  'stone_wyvern', 'war_bear', 'aurora_serpent', 'chrono_dragon',
+  // 8. Hidden Egg Relics (秘境寻蛋限定)
+  'corrosive_maw', 'plasma_mine', 'eclipse_overlord',
 ]);
+
+// Backwards-compatible alias for static checks
+export const MEGA_ELIGIBLE_FAMILIES = MEGA_CANDIDATE_FAMILIES;
 
 // Restrained Role Distribution for Supporting Lv.1 Troops ("小兵小将"):
 // - Only 2 troops trigger brief 3s team haste bursts during battle (non-stacking)
@@ -406,10 +419,8 @@ function buildRoster() {
     } else if (cfg.relicOnly) {
       relicExclusives.push(firstId);
     } else if (cfg.pool && wildPools[cfg.pool]) {
-      // MEGA-capable Lv.1 cores are rarer prized finds (~15 weight vs ~26 for supporting troops!)
       const baseWeight = cfg.weight || 24;
-      const tunedWeight = (!cfg.semiLegendary && canMega) ? Math.min(baseWeight, 15) : baseWeight;
-      wildPools[cfg.pool].push({ id: firstId, weight: tunedWeight });
+      wildPools[cfg.pool].push({ id: firstId, weight: baseWeight });
       if (cfg.semiLegendary) semiLegendaries.push(firstId);
     }
     return ids;
@@ -1207,17 +1218,23 @@ export const LEGENDARIES = BUILT.legendaries;
 export const SEMI_LEGENDARIES = BUILT.semiLegendaries;
 export const RELIC_EXCLUSIVES = BUILT.relicExclusives;
 
-// Curated pool of all 8 MEGA evolution formulas (4 of the 7 stone pedestals awaken randomly each wave!)
+// Full candidate pool of 31 MEGA evolution formulas — each match randomly rolls STRICTLY 8!
 export const MEGA_ALTAR_POOL = Object.values(UNITS)
   .filter(u => u.isMaxNormal && u.megaId && UNITS[u.megaId])
-  .map(u => ({
-    needId: u.id,
-    needName: u.name,
-    megaId: u.megaId,
-    megaName: UNITS[u.megaId].name,
-    el: u.atk,
-    isElite: Boolean(u.legendary || u.semiLegendary || u.relicOnly),
-  }));
+  .map(u => {
+    const baseUnit = UNITS[`${u.family}_1`];
+    return {
+      family: u.family,
+      needId: u.id,
+      needName: u.name,
+      megaId: u.megaId,
+      megaName: UNITS[u.megaId].name,
+      el: u.atk,
+      isLv1Core: Boolean(baseUnit && baseUnit.lvl === 1 && !baseUnit.relicOnly),
+      isElite: Boolean(u.legendary || u.semiLegendary || u.relicOnly),
+      isRelic: Boolean(u.relicOnly),
+    };
+  });
 
 export const MEGA_ALTAR_SLOTS = ELEMENT_CYCLE.map(elKey =>
   MEGA_ALTAR_POOL.filter(c => c.el === elKey)

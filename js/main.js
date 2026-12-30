@@ -258,12 +258,24 @@ function makePassiveBadge(def) {
 }
 
 function renderCodexModal() {
+  const inActiveMatch = Boolean(sim && $('game-screen').classList.contains('active'));
+  const isCoreForView = u => inActiveMatch
+    ? sim.isFamilyMegaEligible(u.family)
+    : Boolean(u.familyMegaId);
+
+  const subEl = $('codex-modal-sub');
+  if (subEl) {
+    subEl.textContent = inActiveMatch
+      ? '本局已随机抽取 8 只限定超进核心（每把随机换！）· 7座石台全满轮换，其余为兵种'
+      : '每局开局随机从候选池抽取 8 只限定超进核心（局局不同！）· 7座石台全满轮换';
+  }
+
   const tabs = $('codex-filter-tabs');
   tabs.innerHTML = '';
-  const megaCount = CODEX_FAMILIES.filter(u => Boolean(u.familyMegaId)).length;
+  const megaCount = CODEX_FAMILIES.filter(isCoreForView).length;
   const filters = [
     { key: 'all', html: `全部(${CODEX_FAMILIES.length})` },
-    { key: 'mega', html: `★超进(${megaCount})` },
+    { key: 'mega', html: inActiveMatch ? `★本局超进(${megaCount})` : `★候选超进(${megaCount})` },
     { key: 'legend', html: '神兽/限定' },
     ...ELEMENT_CYCLE.map(k => ({ key: k, html: `<span style="color:${ELEMENTS[k].color}">${ELEMENT_SVGS[k]}</span>${ELEMENTS[k].zh}` })),
   ];
@@ -283,7 +295,7 @@ function renderCodexModal() {
   list.innerHTML = '';
   const items = CODEX_FAMILIES.filter(u => {
     if (activeCodexFilter === 'all') return true;
-    if (activeCodexFilter === 'mega') return Boolean(u.familyMegaId);
+    if (activeCodexFilter === 'mega') return isCoreForView(u);
     if (activeCodexFilter === 'legend') return u.legendary || u.relicOnly || u.semiLegendary;
     return u.atk === activeCodexFilter;
   });
@@ -295,7 +307,8 @@ function renderCodexModal() {
       chain.push(`${cur.name}(Lv.${cur.lvl})`);
       cur = cur.next?.[0] ? UNITS[cur.next[0]] : null;
     }
-    const megaDef = u.familyMegaId ? UNITS[u.familyMegaId] : null;
+    const eligibleNow = isCoreForView(u);
+    const megaDef = (eligibleNow && u.familyMegaId) ? UNITS[u.familyMegaId] : null;
     if (megaDef) chain.push(`★${megaDef.name}(祭坛免费超进)`);
 
     const card = document.createElement('div');
@@ -308,8 +321,10 @@ function renderCodexModal() {
           ${makeElBadge(u.atk)}
           ${makeRowBadge(u.row, u.roleTag)}
         </div>
-        <div class="codex-skill">${u.passiveId === 'plain_troop' ? `<b>${u.passiveIcon} 常规战兵：</b>${u.passiveDesc}` : `<b>${u.passiveIcon} 被动【${u.passiveName}】</b>${u.passiveDesc}`}</div>
-        <div class="codex-chain">${megaDef ? `超进核心路线：${chain.join(' → ')}` : `兵种路线（上限Lv.100）：${chain.join(' → ')}`}</div>
+        <div class="codex-skill">${u.passiveId === 'plain_troop' ? `<b>常规战兵：</b>${u.passiveDesc}` : `<b>被动【${u.passiveName}】</b>${u.passiveDesc}`}</div>
+        <div class="codex-chain">${megaDef
+          ? `${inActiveMatch ? '本局限定超进' : '候选超进路线'}：${chain.join(' → ')}`
+          : `兵种路线（${inActiveMatch ? '本局上限Lv.100' : '上限Lv.100'}）：${chain.join(' → ')}`}</div>
       </div>
     `;
     list.appendChild(card);
@@ -552,7 +567,7 @@ function syncCameraUi() {
     } else if (focus.mode === 'plaza') {
       $('spectate-text').textContent = bossActive
         ? `☠ 第${sim.wave}波魔窟首领【${sim.plazaBoss.title}】· 开波降临全部玩家战场`
-        : `中央遗迹广场 · 超进神坛(亮4座) & 第${sim.bossUnlockWave}波魔窟`;
+        : `中央遗迹广场 · 7座超进神坛(本局8核) & 第${sim.bossUnlockWave}波魔窟`;
     } else {
       const vp = sim.players[focus.laneIdx] || sim.human;
       const rightIdx = sim.getRightNeighborIdx(hIdx);
@@ -654,12 +669,13 @@ function renderSelectedUnitBar() {
   const actCol = $('sel-actions');
   actCol.innerHTML = '';
 
+  const isMatchCore = sim.isFamilyMegaEligible(def.family);
   if (def.isMega) {
     const doneTag = document.createElement('span');
     doneTag.className = 'mega-done-pill';
     doneTag.textContent = '★ MEGA终极形态';
     actCol.appendChild(doneTag);
-  } else if (def.isMaxNormal && def.megaId) {
+  } else if (def.isMaxNormal && def.megaId && isMatchCore) {
     const activeOffer = sim.getMegaOfferForUnit(def.id);
     if (activeOffer) {
       const btnMega = document.createElement('button');
@@ -671,14 +687,14 @@ function renderSelectedUnitBar() {
     } else {
       const btnWait = document.createElement('button');
       btnWait.className = 'uact-btn mega-locked';
-      btnWait.textContent = '⏳ 等祭坛刷新超进';
+      btnWait.textContent = '本波轮休 · 下波上台';
       btnWait.addEventListener('click', () => sim.megaEvolveOwned(u.uid));
       actCol.appendChild(btnWait);
     }
-  } else if (def.isMaxNormal && !def.megaId) {
+  } else if (def.isMaxNormal) {
     const troopMax = document.createElement('span');
     troopMax.className = 'mega-lock-tag';
-    troopMax.textContent = '✓ 满级兵种 Lv.100';
+    troopMax.textContent = '已满级 Lv.100';
     actCol.appendChild(troopMax);
   } else {
     for (const nid of def.next.slice(0, 2)) {
@@ -702,11 +718,11 @@ function renderSelectedUnitBar() {
         actCol.appendChild(btnMax);
       }
     }
-    const familyOnAltar = Boolean(def.familyMegaId) && sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
+    const familyOnAltar = isMatchCore && sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
     if (familyOnAltar) {
       const btnHot = document.createElement('button');
       btnHot.className = 'uact-btn mega-locked';
-      btnHot.textContent = '★本波祭坛点亮!升满超进';
+      btnHot.textContent = '★本局超进核心!升满超进';
       btnHot.addEventListener('click', () => sim.megaEvolveOwned(u.uid));
       actCol.appendChild(btnHot);
     }
@@ -763,9 +779,9 @@ function renderArmySheet() {
       const counterEl = idx >= 0 ? ELEMENTS[ELEMENT_CYCLE[(idx + 6) % 7]] : null;
       return `${defEl.zh}×${t.count}${counterEl ? `(用${counterEl.zh})` : ''}`;
     }).join(' · ');
-    $('army-threat-bar').textContent = `左邻主力：${summary} | 仅8只核心可超进，其余止步Lv.100`;
+    $('army-threat-bar').textContent = `左邻主力：${summary} | 本局随机8核可超进，其余止步Lv.100`;
   } else {
-    $('army-threat-bar').textContent = `出战 ${h.owned.length} 只 · 仅8只限定核心升满命中祭坛可超进`;
+    $('army-threat-bar').textContent = `出战 ${h.owned.length} 只 · 本局随机抽取8只限定核心可满级超进`;
   }
 
   if (h.owned.length === 0) {
@@ -780,14 +796,16 @@ function renderArmySheet() {
   }
   const sorted = [...groups.entries()].sort((a, b) => {
     const da = UNITS[a[0]], db = UNITS[b[0]];
-    const altarReadyA = da.isMaxNormal && sim.getMegaOfferForUnit(da.id) ? 3 : (da.familyMegaId && sim.megaOffers.some(o => o && o.needId === da.familyMaxId) ? 1 : 0);
-    const altarReadyB = db.isMaxNormal && sim.getMegaOfferForUnit(db.id) ? 3 : (db.familyMegaId && sim.megaOffers.some(o => o && o.needId === db.familyMaxId) ? 1 : 0);
+    const coreA = sim.isFamilyMegaEligible(da.family);
+    const coreB = sim.isFamilyMegaEligible(db.family);
+    const altarReadyA = da.isMaxNormal && sim.getMegaOfferForUnit(da.id) ? 3 : (coreA && sim.megaOffers.some(o => o && o.needId === da.familyMaxId) ? 1 : 0);
+    const altarReadyB = db.isMaxNormal && sim.getMegaOfferForUnit(db.id) ? 3 : (coreB && sim.megaOffers.some(o => o && o.needId === db.familyMaxId) ? 1 : 0);
     if (altarReadyA !== altarReadyB) return altarReadyB - altarReadyA;
     const evoA = da.next[0] && h.gold >= (UNITS[da.next[0]]?.cost || 999999) ? 1 : 0;
     const evoB = db.next[0] && h.gold >= (UNITS[db.next[0]]?.cost || 999999) ? 1 : 0;
     if (evoA !== evoB) return evoB - evoA;
-    return ((db.isMega ? 50000 : 0) + (db.familyMegaId ? 1500 : 0) + (db.legendary ? 10000 : 0) + db.lvl * 10 + b[1].length)
-      - ((da.isMega ? 50000 : 0) + (da.familyMegaId ? 1500 : 0) + (da.legendary ? 10000 : 0) + da.lvl * 10 + a[1].length);
+    return ((db.isMega ? 50000 : 0) + (coreB ? 1500 : 0) + (db.legendary ? 10000 : 0) + db.lvl * 10 + b[1].length)
+      - ((da.isMega ? 50000 : 0) + (coreA ? 1500 : 0) + (da.legendary ? 10000 : 0) + da.lvl * 10 + a[1].length);
   });
 
   for (const [typeId, arr] of sorted) {
@@ -795,8 +813,9 @@ function renderArmySheet() {
     const rInfo = ROW_INFO[def.row] || ROW_INFO.mid;
     const nid = def.next[0];
     const nd = nid ? UNITS[nid] : null;
-    const activeOffer = def.isMaxNormal && def.megaId ? sim.getMegaOfferForUnit(def.id) : null;
-    const familyOnAltar = !def.isMega && Boolean(def.familyMegaId) && sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
+    const isMatchCore = sim.isFamilyMegaEligible(def.family);
+    const activeOffer = def.isMaxNormal && def.megaId && isMatchCore ? sim.getMegaOfferForUnit(def.id) : null;
+    const familyOnAltar = !def.isMega && isMatchCore && sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
     const canOne = Boolean(nd && h.gold >= nd.cost && sim.phase === 'prep');
     const canMega = Boolean(activeOffer && sim.phase === 'prep');
 
@@ -812,20 +831,20 @@ function renderArmySheet() {
           <button class="mini-mega-btn btn-mega-one" ${canMega ? '' : 'disabled'}>★ 免费超进!</button>
           <span class="muted-tag">→ ${activeOffer.megaName}</span>
         `;
-      } else if (def.megaId) {
+      } else if (def.megaId && isMatchCore) {
         btnAreaHtml = `
-          <span class="mega-lock-tag">等石台点亮</span>
-          <span class="muted-tag">Lv.100 超进核心</span>
+          <span class="mega-lock-tag">本波轮休·下波上台</span>
+          <span class="muted-tag">Lv.100 本局超进核</span>
         `;
       } else {
         btnAreaHtml = `
           <span class="mega-lock-tag">已满级 Lv.100</span>
-          <span class="muted-tag">战术主力兵种</span>
+          <span class="muted-tag">本局战术主力</span>
         `;
       }
     } else if (nd) {
-      const tagHtml = def.familyMegaId
-        ? (familyOnAltar ? '<span class="altar-hot-tag">★本波祭坛点亮!</span>' : '<span class="mega-lock-tag">✦ 可超进核心</span>')
+      const tagHtml = isMatchCore
+        ? (familyOnAltar ? '<span class="altar-hot-tag">★本波石台在位!</span>' : '<span class="mega-lock-tag">✦ 本局8大超进</span>')
         : '<span class="muted-tag">战术兵种 · 上限100</span>';
       btnAreaHtml = `
         <div class="army-btn-row">
@@ -844,7 +863,7 @@ function renderArmySheet() {
         <div class="portrait-frame mini"><img src="${getSpriteUrlForUnit(def)}" alt="" /></div>
         <div class="trade-card-left">
           <div class="trade-target">
-            <span>${def.isMega ? '★' : (def.familyMegaId ? '✦' : '')}${def.name} Lv.${def.lvl}</span>
+            <span>${def.isMega ? '★' : (isMatchCore ? '✦' : '')}${def.name} Lv.${def.lvl}</span>
             ${arr.length > 1 ? `<span class="army-count-pill">×${arr.length}</span>` : ''}
             ${makeElBadge(def.atk)}
           </div>
@@ -865,7 +884,7 @@ function renderArmySheet() {
   }
 }
 
-// Rotating 4-of-7 Awakened Stone Pedestals MEGA Altar Drawer!
+// Full 7 Stone Pedestals MEGA Altar Drawer (Rotating THIS match's 8 randomly rolled MEGA cores!)
 function renderAltarSheet() {
   const list = $('altar-slots-list');
   list.innerHTML = '';
@@ -873,12 +892,8 @@ function renderAltarSheet() {
   amBtn.classList.toggle('on', sim.autoMega);
   amBtn.textContent = sim.autoMega ? '自动超进 开' : '自动超进 关';
 
-  let dormantCount = 0;
   sim.megaOffers.forEach((offer, idx) => {
-    if (!offer) {
-      dormantCount++;
-      return;
-    }
+    if (!offer) return;
     const megaDef = UNITS[offer.megaId];
     const needDef = UNITS[offer.needId];
     if (!megaDef || !needDef) return;
@@ -907,10 +922,11 @@ function renderAltarSheet() {
     list.appendChild(card);
   });
 
-  if (dormantCount > 0) {
+  if (sim.restingMegaOffer) {
+    const restDef = UNITS[sim.restingMegaOffer.megaId];
     const restNote = document.createElement('div');
     restNote.className = 'altar-dormant-note';
-    restNote.textContent = `其余 ${dormantCount} 座石台本波处于休眠中 · 下一波将从 8 只限定核心中重新点亮 4 座`;
+    restNote.textContent = `本局随机8大超进 · 本波7座石台全满 · 轮休第8核：【${restDef ? restDef.name : sim.restingMegaOffer.megaName}】（需满级 ${sim.restingMegaOffer.needName}，下波必定轮换上台）`;
     list.appendChild(restNote);
   }
 }
@@ -971,8 +987,8 @@ function showWildPopup(w) {
   viewState.selectedWildId = w.uid;
   viewState.selectedOwnedId = null;
   const def = UNITS[w.typeId];
-  const megaDef = def.familyMegaId ? UNITS[def.familyMegaId] : null;
-  const onAltarNow = sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
+  const megaDef = sim.getMatchMegaDefForUnit(def);
+  const onAltarNow = Boolean(megaDef) && sim.megaOffers.some(o => o && o.needId === def.familyMaxId);
   $('wp-portrait').src = getSpriteUrlForUnit(def);
   $('wp-name').textContent = `${def.legendary ? '★ ' : (megaDef ? '✦ ' : '')}${def.name}`;
   $('wp-types').innerHTML = `${makeElBadge(def.atk)}${def.def !== def.atk ? makeElBadge(def.def, '防') : ''}`;
@@ -984,8 +1000,8 @@ function showWildPopup(w) {
   $('wp-skill-box').innerHTML =
     passiveLine
     + (megaDef
-      ? `<br><span style="color:#ffe28a">★ 限定8大超进核心 · 升满Lv.100命中祭坛 → <b>${megaDef.name}</b>${onAltarNow ? ' (本波石台已点亮!)' : ''}</span>`
-      : `<br><span style="color:#a79d8a">战术兵种 · 最高Lv.100（无超进形态，负责扛线/辅助/克制）</span>`);
+      ? `<br><span style="color:#ffe28a">★ 本局随机8大超进核心 · 升满Lv.100命中石台 → <b>${megaDef.name}</b>${onAltarNow ? ' (本波石台在位!)' : ' (本波轮休·下波上台)'}</span>`
+      : `<br><span style="color:#a79d8a">本局战术兵种 · 最高Lv.100（未入选本局随机8大超进）</span>`);
 
   const catchBtn = $('btn-catch-wild');
   const legendBlocked = def.legendary && sim.human.hasLegendary;
