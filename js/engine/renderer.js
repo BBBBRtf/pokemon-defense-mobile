@@ -94,14 +94,30 @@ export class GameRenderer {
 
   _getHudInsets() {
     if (this.isPortrait) {
-      return { top: 0, bottom: 0, left: 0, right: 0 };
+      if (this.viewW < 680) {
+        return { top: 44, bottom: 72, left: 0, right: 0 };
+      }
+      return { top: 56, bottom: 84, left: 10, right: 10 };
     }
     if (this.viewH <= 540) {
-      // Phone Landscape: compact top plaque (~34px) + right floating medallion pill (~64px), open bottom
-      return { top: 36, bottom: 8, left: 12, right: 66 };
+      // Phone Landscape: slim top pill (~35px) + right floating capsule (~58px), open bottom
+      return { top: 38, bottom: 8, left: 10, right: 58 };
     }
-    // iPad Landscape / Desktop: top plaque (~44px) + floating centered bottom dock (~86px)
-    return { top: 44, bottom: 86, left: 16, right: 16 };
+    // iPad Landscape / Desktop: slim top pill (~50px) + floating centered bottom capsule (~82px)
+    return { top: 50, bottom: 82, left: 14, right: 14 };
+  }
+
+  _measureCached(ctx, font, text) {
+    if (!this._textWidthCache) this._textWidthCache = new Map();
+    const key = `${font}|${text}`;
+    let w = this._textWidthCache.get(key);
+    if (w === undefined) {
+      ctx.font = font;
+      w = ctx.measureText(text).width;
+      if (this._textWidthCache.size > 400) this._textWidthCache.clear();
+      this._textWidthCache.set(key, w);
+    }
+    return w;
   }
 
   _applyHudCenterOffset(wx, wy, scale) {
@@ -133,7 +149,8 @@ export class GameRenderer {
 
     this.viewW = rw;
     this.viewH = rh;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isCoarseMobile = rw < 960 || (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches);
+    this.dpr = Math.min(window.devicePixelRatio || 1, isCoarseMobile ? 1.65 : 2);
     this.canvas.width = Math.max(1, Math.floor(rw * this.dpr));
     this.canvas.height = Math.max(1, Math.floor(rh * this.dpr));
     this.isPortrait = rw / rh < 1.05;
@@ -142,14 +159,19 @@ export class GameRenderer {
     const usableW = Math.max(160, rw - ins.left - ins.right);
     const usableH = Math.max(120, rh - ins.top - ins.bottom);
 
-    // Exact reference scales inside the clear playable HUD safe band
+    // Reference scales inside the clear playable HUD safe band:
+    // On Portrait Phone, frame the active inner courtyard (492x650) edge-to-edge so sprites are ~26% larger and never cramped!
     this.fullWorldScale = Math.min((usableW - 12) / WORLD_W, (usableH - 12) / WORLD_H);
-    this.laneFitScale = Math.min(usableW / (LANE_W + 14), usableH / (LANE_H + 10));
+    if (this.isPortrait && rw < 640) {
+      this.laneFitScale = Math.min(usableW / 492, usableH / 650);
+    } else {
+      this.laneFitScale = Math.min(usableW / (LANE_W + 14), usableH / (LANE_H + 10));
+    }
     // Fits Hexagram + ALL 7 MEGA Pedestals (x = PLAZA_CORE_RECT.x + 255 .. + 1235 -> ~990px wide, 680px tall)
     this.plazaFitScale = Math.min(usableW / 1015, usableH / 695);
 
     this.minScale = this.fullWorldScale * 0.94;
-    this.maxScale = Math.max(this.laneFitScale * 2.6, 1.55);
+    this.maxScale = Math.max(this.laneFitScale * 2.6, 1.65);
 
     if (!this._initializedCamera) {
       this._initializedCamera = true;
@@ -192,21 +214,34 @@ export class GameRenderer {
     const halfVisH = (this.viewH * 0.5) / this.camScale;
     const hudShiftX = ((ins.right - ins.left) * 0.5) / this.camScale;
     const hudShiftY = ((ins.bottom - ins.top) * 0.5) / this.camScale;
+    const isTight = this.camScale > this.fullWorldScale * 1.18;
 
-    // Keep world continent flush to viewport safe margins — zero dead black void on edge lanes (P1/P5/P6/P10)!
-    const minX = halfVisW - (ins.left + 8) / this.camScale;
-    const maxX = WORLD_W - halfVisW + (ins.right + 8) / this.camScale;
+    let minX = halfVisW - (ins.left + (isTight ? 0 : 8)) / this.camScale;
+    let maxX = WORLD_W - halfVisW + (ins.right + (isTight ? 0 : 8)) / this.camScale;
+    if (isTight && !this.isPortrait) {
+      // Flush outer bastion alignment in landscape (zero dead empty strip to left of P1 or right of P5!)
+      minX = halfVisW + 18 - ins.left / this.camScale;
+      maxX = WORLD_W - halfVisW - 18 + ins.right / this.camScale;
+    } else if (this.isPortrait) {
+      // Symmetrical courtyard centering on P1/P5/P6/P10 in Portrait over seamless sanctuary stonework
+      minX = Math.min(minX, LANE_RECTS[0].cx + hudShiftX);
+      maxX = Math.max(maxX, LANE_RECTS[4].cx + hudShiftX);
+    }
     if (minX >= maxX) {
       this.camX = WORLD_W * 0.5 + hudShiftX;
     } else {
       this.camX = Math.max(minX, Math.min(maxX, this.camX));
     }
 
-    if (halfVisH * 2 >= WORLD_H + 120) {
+    if (halfVisH * 2 >= WORLD_H + 80) {
       this.camY = WORLD_H * 0.5 + hudShiftY;
+    } else if (isTight && !this.isPortrait) {
+      const minY = halfVisH + 16 - ins.top / this.camScale;
+      const maxY = WORLD_H - halfVisH - 16 + ins.bottom / this.camScale;
+      this.camY = minY >= maxY ? WORLD_H * 0.5 + hudShiftY : Math.max(minY, Math.min(maxY, this.camY));
     } else {
-      const minY = Math.min(LANE_RECTS[0].cy + hudShiftY - 40, halfVisH - 48);
-      const maxY = Math.max(LANE_RECTS[5].cy + hudShiftY + 40, WORLD_H - halfVisH + 48);
+      const minY = Math.min(LANE_RECTS[0].cy + hudShiftY - 30, halfVisH - 28);
+      const maxY = Math.max(LANE_RECTS[5].cy + hudShiftY + 30, WORLD_H - halfVisH + 28);
       this.camY = Math.max(minY, Math.min(maxY, this.camY));
     }
 
@@ -406,8 +441,8 @@ export class GameRenderer {
     ctx.save();
     ctx.scale(this.dpr, this.dpr);
 
-    // Deep dark obsidian abyss void outside the world map
-    ctx.fillStyle = '#070b11';
+    // Warm dark mossy-slate fallback (never harsh #070b11 pitch-black void!)
+    ctx.fillStyle = '#141c24';
     ctx.fillRect(0, 0, cw, ch);
 
     const sx = this.shake > 0 ? (Math.random() - 0.5) * this.shake : 0;
@@ -418,8 +453,8 @@ export class GameRenderer {
     const vis = this.getVisibleWorldBounds();
     const isOverview = this.camScale < this.laneFitScale * 0.48;
 
-    // 1. Unified World Continent Base & Glowing Conduits between Central Plaza & all 10 Arenas
-    this._drawWorldContinentBase(ctx, sim, vis);
+    // 1. Infinite Seamless Carved Sanctuary Stonework + 3D Citadel Ramparts & Grand Stairways
+    this._drawWorldContinentBase(ctx, sim, vis, isOverview);
 
     // 2. Central Relic Plaza Strip (frustum-culled)
     if (
@@ -461,44 +496,312 @@ export class GameRenderer {
 
     ctx.restore();
 
-    this._renderMinimap(sim);
+    // Only draw minimap when #minimap-panel is actually visible, throttled to ~8.3 FPS!
+    this._mmAccum = (this._mmAccum || 0) + dt;
+    if (this._mmAccum >= 0.12) {
+      this._mmAccum = 0;
+      if (this.mmCanvas && this.mmCanvas.offsetParent !== null) {
+        this._renderMinimap(sim);
+      }
+    }
   }
 
-  _drawWorldContinentBase(ctx, sim, vis) {
-    // Rich obsidian continent slab with burnished antique-brass double border
-    const grad = ctx.createRadialGradient(WORLD_W * 0.5, WORLD_H * 0.5, 220, WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.65);
-    grad.addColorStop(0, '#141d28');
-    grad.addColorStop(1, '#090e16');
-    ctx.fillStyle = grad;
-    ctx.fillRect(24, 24, WORLD_W - 48, WORLD_H - 48);
+  _ensureSanctuaryPattern(ctx) {
+    if (this._stonePattern) return this._stonePattern;
+    const S = 256;
+    const off = document.createElement('canvas');
+    off.width = S;
+    off.height = S;
+    const g = off.getContext('2d');
 
-    ctx.strokeStyle = 'rgba(214, 174, 92, 0.42)';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(24, 24, WORLD_W - 48, WORLD_H - 48);
-    ctx.strokeStyle = 'rgba(255, 224, 148, 0.16)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(36, 36, WORLD_W - 72, WORLD_H - 72);
+    // Deep mossy wet-mortar base matching bg_plaza.jpg & biome outer masonry
+    g.fillStyle = '#0f161c';
+    g.fillRect(0, 0, S, S);
 
-    // Ornate stone causeway bridges linking each of the 10 Arenas to Central Relic Boulevard
+    // Tileable 4-row running-bond weathered slate flagstones (zero visible grid seams!)
+    let seed = 1337;
+    const nextRand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+
+    const rowH = 64;
+    const colsPerRow = [4, 4, 4, 4];
+    for (let row = 0; row < 4; row++) {
+      const y = row * rowH;
+      const offsetX = (row % 2) * 32;
+      const n = colsPerRow[row];
+      const cellW = S / n;
+      for (let col = -1; col <= n; col++) {
+        const x = col * cellW + offsetX;
+        const shade = 24 + Math.floor(nextRand() * 16);
+        const blue = shade + 10 + Math.floor(nextRand() * 6);
+        const green = shade + 7 + Math.floor(nextRand() * 6);
+        const pad = 3;
+        const bx = x + pad;
+        const by = y + pad;
+        const bw = cellW - pad * 2;
+        const bh = rowH - pad * 2;
+
+        // Subtle stone bevel fill
+        const sg = g.createLinearGradient(bx, by, bx, by + bh);
+        sg.addColorStop(0, `rgb(${shade + 8}, ${green + 8}, ${blue + 9})`);
+        sg.addColorStop(0.55, `rgb(${shade}, ${green}, ${blue})`);
+        sg.addColorStop(1, `rgb(${Math.max(12, shade - 7)}, ${Math.max(14, green - 6)}, ${Math.max(18, blue - 6)})`);
+        g.fillStyle = sg;
+        g.beginPath();
+        if (g.roundRect) g.roundRect(bx, by, bw, bh, 4);
+        else g.rect(bx, by, bw, bh);
+        g.fill();
+
+        // Top & left weathered catchlight lip
+        g.strokeStyle = 'rgba(130, 152, 174, 0.14)';
+        g.lineWidth = 1.2;
+        g.beginPath();
+        g.moveTo(bx + 4, by + 1);
+        g.lineTo(bx + bw - 4, by + 1);
+        g.stroke();
+
+        // Occasional subtle emerald moss speck inside mortar corners
+        if (nextRand() > 0.52) {
+          g.fillStyle = `rgba(42, 74, 46, ${0.22 + nextRand() * 0.24})`;
+          g.beginPath();
+          g.ellipse(bx + nextRand() * bw, by + (nextRand() < 0.5 ? 2 : bh - 2), 6 + nextRand() * 9, 2.5 + nextRand() * 2.5, 0, 0, Math.PI * 2);
+          g.fill();
+        }
+        // Subtle fine stone crack / speck
+        if (nextRand() > 0.45) {
+          g.strokeStyle = 'rgba(8, 12, 16, 0.32)';
+          g.lineWidth = 1;
+          const cx = bx + 10 + nextRand() * (bw - 20);
+          const cy = by + 10 + nextRand() * (bh - 20);
+          g.beginPath();
+          g.moveTo(cx, cy);
+          g.lineTo(cx + (nextRand() - 0.5) * 18, cy + (nextRand() - 0.5) * 12);
+          g.stroke();
+        }
+      }
+    }
+
+    // Subtle carved bronze inlay dot at center of pattern
+    g.fillStyle = 'rgba(182, 146, 78, 0.08)';
+    g.fillRect(0, 0, S, 1);
+    g.fillRect(0, 128, S, 1);
+
+    this._stonePattern = ctx.createPattern(off, 'repeat');
+    return this._stonePattern;
+  }
+
+  _drawPlaque(ctx, x, y, w, h, r, bgTop, bgBot, borderCol, lineW = 1.2) {
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+    else ctx.rect(x, y, w, h);
+    if (bgBot && bgBot !== bgTop) {
+      const gr = ctx.createLinearGradient(x, y, x, y + h);
+      gr.addColorStop(0, bgTop);
+      gr.addColorStop(1, bgBot);
+      ctx.fillStyle = gr;
+    } else {
+      ctx.fillStyle = bgTop;
+    }
+    ctx.fill();
+    if (borderCol && lineW > 0) {
+      ctx.strokeStyle = borderCol;
+      ctx.lineWidth = lineW;
+      ctx.stroke();
+    }
+  }
+
+  _drawBeveledStoneFrame(ctx, x, y, w, h, outerCol, midCol, innerCol, isOverview, hasRivets = true) {
+    // Deep carved outer recess separating stone wall from painted floor
+    ctx.strokeStyle = outerCol;
+    ctx.lineWidth = isOverview ? 12 : 7;
+    ctx.strokeRect(x, y, w, h);
+    // Main burnished antique-bronze / player-gold molding
+    ctx.strokeStyle = midCol;
+    ctx.lineWidth = isOverview ? 6 : 3.2;
+    ctx.strokeRect(x, y, w, h);
+    // Crisp top/inner catchlight bevel
+    ctx.strokeStyle = innerCol;
+    ctx.lineWidth = isOverview ? 2 : 1.1;
+    ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+
+    if (hasRivets && !isOverview) {
+      const corners = [[x + 2, y + 2], [x + w - 2, y + 2], [x + 2, y + h - 2], [x + w - 2, y + h - 2]];
+      ctx.fillStyle = midCol;
+      for (const [cx, cy] of corners) {
+        ctx.fillRect(cx - 5, cy - 5, 10, 10);
+        ctx.fillStyle = '#fff0b8';
+        ctx.fillRect(cx - 2, cy - 2, 4, 4);
+        ctx.fillStyle = midCol;
+      }
+    }
+  }
+
+  _drawBrazier(ctx, x, y, radius, isOverview) {
+    const flicker = 0.85 + Math.sin(this.time * 7.4 + x * 0.11 + y * 0.07) * 0.15;
+    if (!isOverview) {
+      ctx.fillStyle = `rgba(255, 148, 42, ${0.19 * flicker})`;
+      ctx.beginPath();
+      ctx.arc(x, y, radius * 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = '#2a221c';
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c89a48';
+    ctx.lineWidth = isOverview ? 2 : 1.4;
+    ctx.stroke();
+
+    ctx.fillStyle = '#ff6b1a';
+    ctx.beginPath();
+    ctx.arc(x, y, radius * 0.62 * flicker, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffe994';
+    ctx.beginPath();
+    ctx.arc(x, y, radius * 0.34 * flicker, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  _drawWorldContinentBase(ctx, sim, vis, isOverview) {
+    // 1. Tile infinite seamless carved slate temple stonework across the entire visible frustum (ZERO black void anywhere!)
+    const pat = this._ensureSanctuaryPattern(ctx);
+    const pad = 96;
+    const vx = Math.floor(vis.left - pad);
+    const vy = Math.floor(vis.top - pad);
+    const vw = Math.ceil(vis.right - vis.left + pad * 2);
+    const vh = Math.ceil(vis.bottom - vis.top + pad * 2);
+    ctx.fillStyle = pat || '#18212b';
+    ctx.fillRect(vx, vy, vw, vh);
+
+    // Subtle warm sanctuary ambience bathing the central citadel
+    const amb = ctx.createRadialGradient(WORLD_W * 0.5, WORLD_H * 0.5, 220, WORLD_W * 0.5, WORLD_H * 0.5, WORLD_W * 0.68);
+    amb.addColorStop(0, 'rgba(66, 92, 114, 0.14)');
+    amb.addColorStop(0.65, 'rgba(18, 28, 38, 0.10)');
+    amb.addColorStop(1, 'rgba(6, 10, 14, 0.42)');
+    ctx.fillStyle = amb;
+    ctx.fillRect(vx, vy, vw, vh);
+
+    // 2. Raised Citadel Sanctuary Outer Terrace (replaces floating black frame boxes!)
+    const bx = 24;
+    const by = 24;
+    const bw = WORLD_W - 48;
+    const bh = WORLD_H - 48;
+    ctx.fillStyle = 'rgba(26, 35, 46, 0.42)';
+    ctx.fillRect(bx, by, bw, bh);
+    this._drawBeveledStoneFrame(ctx, bx, by, bw, bh, 'rgba(12, 16, 22, 0.85)', 'rgba(196, 152, 74, 0.56)', 'rgba(255, 232, 168, 0.22)', isOverview, true);
+
+    // 3. Sculpted 3D Vertical Dividing Stone Ramparts between columns 0..4 (eliminating all black gutters!)
+    for (let row = 0; row < 2; row++) {
+      const r0 = LANE_RECTS[row * 5];
+      const ry = r0.y;
+      const rh = r0.h;
+      for (let col = 0; col < 4; col++) {
+        const leftLane = LANE_RECTS[row * 5 + col];
+        const gx = leftLane.x + leftLane.w; // 32px gap width
+        const gw = 32;
+        if (vis.right < gx - 40 || vis.left > gx + gw + 40 || vis.bottom < ry - 20 || vis.top > ry + rh + 20) continue;
+
+        const wg = ctx.createLinearGradient(gx, ry, gx + gw, ry);
+        wg.addColorStop(0, '#10151b');
+        wg.addColorStop(0.18, '#2b3440');
+        wg.addColorStop(0.5, '#35404d');
+        wg.addColorStop(0.82, '#252e39');
+        wg.addColorStop(1, '#10151b');
+        ctx.fillStyle = wg;
+        ctx.fillRect(gx, ry, gw, rh);
+
+        // Recessed stone parapet coping & antique-bronze rune seam
+        ctx.fillStyle = 'rgba(210, 168, 90, 0.28)';
+        ctx.fillRect(gx + 15, ry + 18, 2, rh - 36);
+
+        if (!isOverview) {
+          ctx.fillStyle = 'rgba(10, 14, 19, 0.5)';
+          for (let sy = ry + 64; sy < ry + rh; sy += 72) {
+            ctx.fillRect(gx + 2, sy, gw - 4, 2);
+          }
+        }
+        // Flickering fire braziers flanking top, middle & bottom of every rampart
+        this._drawBrazier(ctx, gx + gw * 0.5, ry + 26, isOverview ? 11 : 7.5, isOverview);
+        this._drawBrazier(ctx, gx + gw * 0.5, ry + rh * 0.42, isOverview ? 11 : 7.5, isOverview);
+        this._drawBrazier(ctx, gx + gw * 0.5, ry + rh - 26, isOverview ? 11 : 7.5, isOverview);
+      }
+    }
+
+    // 4. Horizontal Stone Balustrade Parapets separating Arena Rows from Central Plaza (with 10 wide Grand Stairways!)
     const hasBoss = Boolean(sim.plazaBoss && sim.wave >= sim.bossUnlockWave);
+    const bandYList = [
+      { y: LANE_RECTS[0].y + LANE_RECTS[0].h, h: PLAZA_STRIP_RECT.y - (LANE_RECTS[0].y + LANE_RECTS[0].h), dir: 'down' },
+      { y: PLAZA_STRIP_RECT.y + PLAZA_STRIP_RECT.h, h: LANE_RECTS[5].y - (PLAZA_STRIP_RECT.y + PLAZA_STRIP_RECT.h), dir: 'up' },
+    ];
+    for (const band of bandYList) {
+      if (vis.bottom < band.y - 30 || vis.top > band.y + band.h + 30) continue;
+      const hg = ctx.createLinearGradient(0, band.y, 0, band.y + band.h);
+      hg.addColorStop(0, '#141a21');
+      hg.addColorStop(0.28, '#2d3744');
+      hg.addColorStop(0.72, '#222b35');
+      hg.addColorStop(1, '#12181f');
+      ctx.fillStyle = hg;
+      ctx.fillRect(PLAZA_STRIP_RECT.x, band.y, PLAZA_STRIP_RECT.w, band.h);
+
+      // Subtle stone balustrade edge lines
+      ctx.strokeStyle = 'rgba(204, 162, 86, 0.36)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(PLAZA_STRIP_RECT.x, band.y + 4);
+      ctx.lineTo(PLAZA_STRIP_RECT.x + PLAZA_STRIP_RECT.w, band.y + 4);
+      ctx.moveTo(PLAZA_STRIP_RECT.x, band.y + band.h - 4);
+      ctx.lineTo(PLAZA_STRIP_RECT.x + PLAZA_STRIP_RECT.w, band.y + band.h - 4);
+      ctx.stroke();
+    }
+
+    // 5. Wide 216px Grand Carved-Stone Stairways linking every single Arena seamlessly into the Central Relic Plaza
     for (let i = 0; i < 10; i++) {
       const r = LANE_RECTS[i];
-      const bx = r.cx;
+      const bxC = r.cx;
       const by1 = r.row === 0 ? r.y + r.h : PLAZA_STRIP_RECT.y + PLAZA_STRIP_RECT.h;
       const by2 = r.row === 0 ? PLAZA_STRIP_RECT.y : r.y;
       const topY = Math.min(by1, by2);
       const h = Math.abs(by2 - by1);
-      ctx.fillStyle = '#1c2633';
-      ctx.fillRect(bx - 48, topY, 96, h);
-      ctx.strokeStyle = 'rgba(214, 174, 92, 0.44)';
-      ctx.lineWidth = 2.5;
-      ctx.strokeRect(bx - 48, topY, 96, h);
-      ctx.strokeStyle = hasBoss ? 'rgba(255, 86, 108, 0.62)' : 'rgba(214, 174, 92, 0.34)';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(bx, by1);
-      ctx.lineTo(bx, by2);
-      ctx.stroke();
+      const stairW = 216;
+      const sx = bxC - stairW * 0.5;
+      if (vis.right < sx - 40 || vis.left > sx + stairW + 40 || vis.bottom < topY - 30 || vis.top > topY + h + 30) continue;
+
+      // Stone landing slab
+      ctx.fillStyle = '#28313d';
+      ctx.fillRect(sx, topY, stairW, h);
+
+      // 5 horizontal carved stone steps with light risers
+      const steps = 5;
+      const stepH = h / steps;
+      for (let s = 0; s < steps; s++) {
+        const sy = topY + s * stepH;
+        ctx.fillStyle = s % 2 === 0 ? '#323e4d' : '#26303c';
+        ctx.fillRect(sx + 6, sy, stairW - 12, stepH - 1);
+        ctx.fillStyle = 'rgba(190, 208, 224, 0.14)';
+        ctx.fillRect(sx + 6, sy, stairW - 12, 1.5);
+        ctx.fillStyle = 'rgba(8, 12, 16, 0.45)';
+        ctx.fillRect(sx + 6, sy + stepH - 1.5, stairW - 12, 1.5);
+      }
+
+      // Flanking bronze-trimmed stone balusters + glowing center rune conduit
+      ctx.fillStyle = '#404c5a';
+      ctx.fillRect(sx, topY, 10, h);
+      ctx.fillRect(sx + stairW - 10, topY, 10, h);
+      ctx.strokeStyle = 'rgba(214, 174, 92, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(sx, topY, stairW, h);
+
+      // Glowing invasion conduit runner (calm gold normally, blazing crimson when Wave 10+ Boss awakens!)
+      ctx.fillStyle = hasBoss ? 'rgba(255, 76, 102, 0.55)' : 'rgba(218, 174, 88, 0.34)';
+      ctx.fillRect(bxC - 4, topY, 8, h);
+      ctx.fillStyle = hasBoss ? '#ff99aa' : 'rgba(255, 232, 168, 0.45)';
+      ctx.fillRect(bxC - 1, topY, 2, h);
+
+      // Twin brazier bollards welcoming each player arena entrance
+      this._drawBrazier(ctx, sx + 5, topY + h * 0.5, isOverview ? 9 : 6.5, isOverview);
+      this._drawBrazier(ctx, sx + stairW - 5, topY + h * 0.5, isOverview ? 9 : 6.5, isOverview);
     }
   }
 
@@ -558,11 +861,17 @@ export class GameRenderer {
       ctx.fillRect(0, 0, LANE_W, LANE_H);
     }
 
-    // Crisp Colored Player Territory Border Frame
+    // Sculpted Beveled Dark-Bronze & Royal-Gold Territory Frame (zero harsh neon lines!)
     const isHumanLane = player.isHuman;
-    ctx.strokeStyle = isHumanLane ? '#ffe066' : PLAYER_COLORS[laneIdx];
-    ctx.lineWidth = isOverview ? 8 : (isHumanLane ? 4 : 2.5);
-    ctx.strokeRect(1.5, 1.5, LANE_W - 3, LANE_H - 3);
+    this._drawBeveledStoneFrame(
+      ctx,
+      0, 0, LANE_W, LANE_H,
+      'rgba(10, 12, 16, 0.90)',
+      isHumanLane ? '#f0c85c' : biome.accent,
+      isHumanLane ? 'rgba(255, 244, 198, 0.65)' : 'rgba(240, 224, 184, 0.28)',
+      isOverview,
+      true
+    );
 
     if (!isOverview) {
       if (sim.phase === 'prep' && isHumanLane && (viewState.draggingUid || viewState.selectedOwnedId)) {
@@ -619,17 +928,12 @@ export class GameRenderer {
       drawProjectiles(ctx, player.projectiles, this.time);
     }
 
-    // Subtle widescreen landscape spotlight: gently dim neighbor arenas when viewing home lane so your own castle pops!
-    const homeLandscapeSpotlight = !this.isPortrait && !isOverview && !isHumanLane && !player.dead
-      && this._intendedFocus && this._intendedFocus.mode === 'lane' && this._intendedFocus.laneIdx === sim.humanIdx;
-    if (homeLandscapeSpotlight) {
-      ctx.fillStyle = 'rgba(5, 8, 16, 0.24)';
-      ctx.fillRect(0, 0, LANE_W, LANE_H);
-    } else if (!this.isPortrait && !isOverview && isHumanLane) {
+    // Warm golden inner sanctuary glow on human player's arena (never black-dim neighbor arenas!)
+    if (!isOverview && isHumanLane) {
       ctx.save();
-      ctx.strokeStyle = 'rgba(255, 224, 102, 0.48)';
-      ctx.lineWidth = 7;
-      ctx.strokeRect(4, 4, LANE_W - 8, LANE_H - 8);
+      ctx.strokeStyle = 'rgba(255, 224, 110, 0.36)';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(5, 5, LANE_W - 10, LANE_H - 10);
       ctx.restore();
     }
 
@@ -637,7 +941,7 @@ export class GameRenderer {
     this._drawArenaHeaderPlaque(ctx, player, biome, isOverview);
 
     if (player.dead) {
-      ctx.fillStyle = 'rgba(6, 9, 13, 0.65)';
+      ctx.fillStyle = 'rgba(10, 12, 16, 0.62)';
       ctx.fillRect(0, 0, LANE_W, LANE_H);
       ctx.fillStyle = '#ff6b6b';
       ctx.font = isOverview ? '900 44px "Microsoft YaHei", sans-serif' : '800 30px "Microsoft YaHei", sans-serif';
@@ -649,36 +953,59 @@ export class GameRenderer {
   _drawArenaHeaderPlaque(ctx, player, biome, isOverview) {
     ctx.save();
     if (isOverview) {
-      // Big clear scouting banner visible when viewing the entire 10-player map!
+      // Big sculpted obsidian-gold scouting banner visible across the entire 10-player map
       const bh = 66;
-      ctx.fillStyle = player.isHuman ? 'rgba(68, 42, 10, 0.92)' : 'rgba(9, 14, 22, 0.88)';
-      ctx.fillRect(10, 10, LANE_W - 20, bh);
-      ctx.strokeStyle = player.isHuman ? '#ffe066' : PLAYER_COLORS[player.idx];
-      ctx.lineWidth = 4;
-      ctx.strokeRect(10, 10, LANE_W - 20, bh);
+      this._drawPlaque(
+        ctx, 12, 10, LANE_W - 24, bh, 12,
+        player.isHuman ? 'rgba(84, 52, 14, 0.94)' : 'rgba(18, 24, 34, 0.92)',
+        player.isHuman ? 'rgba(42, 24, 6, 0.96)' : 'rgba(10, 14, 22, 0.95)',
+        player.isHuman ? '#ffe066' : biome.accent,
+        3.5
+      );
+
+      // Colored player seat crest gem
+      ctx.fillStyle = PLAYER_COLORS[player.idx];
+      ctx.beginPath();
+      ctx.arc(38, 43, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 248, 220, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
 
       ctx.textAlign = 'left';
       ctx.fillStyle = player.isHuman ? '#ffe066' : '#f1f5f9';
-      ctx.font = '900 28px "Microsoft YaHei", sans-serif';
-      ctx.fillText(`P${player.idx + 1} ${player.isHuman ? '★我方' : player.name} · ${biome.name}`, 24, 52);
+      ctx.font = '900 27px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(`P${player.idx + 1} ${player.isHuman ? '★我方' : player.name} · ${biome.name}`, 58, 52);
 
       ctx.textAlign = 'right';
       ctx.fillStyle = player.dead ? '#ff6b6b' : '#7ef2a6';
-      ctx.font = '900 26px "Microsoft YaHei", sans-serif';
-      ctx.fillText(player.dead ? '☠淘汰' : `♥${player.lives} ⚔${player.owned.length}`, LANE_W - 24, 52);
+      ctx.font = '900 25px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(player.dead ? '淘汰' : `♥${player.lives} ⚔${player.owned.length}`, LANE_W - 26, 52);
     } else {
-      // Sleek non-intrusive biome nameplate pinned right at top rim
+      // Sleek beveled biome nameplate pinned right at top rim
       const title = `P${player.idx + 1} ${player.isHuman ? '我方' : player.name} · ${biome.name}  ♥${player.lives}`;
-      ctx.font = '800 12px "Microsoft YaHei", sans-serif';
-      const tw = ctx.measureText(title).width + 22;
-      ctx.fillStyle = player.isHuman ? 'rgba(46, 26, 8, 0.88)' : 'rgba(9, 14, 22, 0.84)';
-      ctx.fillRect(LANE_W * 0.5 - tw * 0.5, 10, tw, 22);
-      ctx.strokeStyle = player.isHuman ? '#ffe066' : biome.accent;
-      ctx.lineWidth = 1.4;
-      ctx.strokeRect(LANE_W * 0.5 - tw * 0.5, 10, tw, 22);
-      ctx.fillStyle = player.isHuman ? '#ffe066' : '#e2e8f0';
+      const pFont = '800 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const tw = this._measureCached(ctx, pFont, title) + 36;
+      const px = LANE_W * 0.5 - tw * 0.5;
+      this._drawPlaque(
+        ctx, px, 10, tw, 23, 11.5,
+        player.isHuman ? 'rgba(62, 36, 10, 0.92)' : 'rgba(18, 24, 34, 0.88)',
+        player.isHuman ? 'rgba(32, 18, 5, 0.95)' : 'rgba(10, 14, 20, 0.92)',
+        player.isHuman ? '#ffe066' : biome.accent,
+        1.4
+      );
+      ctx.fillStyle = PLAYER_COLORS[player.idx];
+      ctx.beginPath();
+      ctx.arc(px + 13, 21.5, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 248, 220, 0.78)';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      ctx.font = pFont;
+      ctx.fillStyle = player.isHuman ? '#ffe594' : '#f1e7d0';
       ctx.textAlign = 'center';
-      ctx.fillText(title, LANE_W * 0.5, 25);
+      ctx.fillText(title, LANE_W * 0.5 + 7, 25.5);
     }
     ctx.restore();
   }
@@ -756,16 +1083,13 @@ export class GameRenderer {
 
     const cx = LANE_W * 0.5;
     const txt = bossActive ? '⚠ 漏怪-1 · 霸主突防重创 ⚠' : '⚠ 漏怪 -1 命 ⚠';
-    ctx.font = '800 10.5px "Microsoft YaHei", sans-serif';
-    const tw = ctx.measureText(txt).width + 18;
-    ctx.fillStyle = 'rgba(24, 9, 11, 0.88)';
-    ctx.fillRect(cx - tw * 0.5, y - 10, tw, 18);
-    ctx.strokeStyle = inBattle ? '#ff6b6b' : 'rgba(198, 100, 90, 0.7)';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(cx - tw * 0.5, y - 10, tw, 18);
-    ctx.fillStyle = '#ffb3b3';
+    const wFont = '800 10.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const tw = this._measureCached(ctx, wFont, txt) + 18;
+    this._drawPlaque(ctx, cx - tw * 0.5, y - 10, tw, 19, 9.5, 'rgba(54, 14, 18, 0.94)', 'rgba(26, 7, 9, 0.96)', inBattle ? '#ff6b6b' : 'rgba(216, 118, 98, 0.78)', 1.2);
+    ctx.font = wFont;
+    ctx.fillStyle = '#ffc9c9';
     ctx.textAlign = 'center';
-    ctx.fillText(txt, cx, y + 3);
+    ctx.fillText(txt, cx, y + 3.2);
     ctx.restore();
   }
 
@@ -795,16 +1119,18 @@ export class GameRenderer {
     ctx.fill();
 
     const txt = `搜寻${idx}·${el.zh}`;
-    ctx.font = '800 9px "PingFang SC", "Microsoft YaHei", sans-serif';
-    const tw = ctx.measureText(txt).width + 10;
-    ctx.fillStyle = 'rgba(13, 12, 16, 0.9)';
-    ctx.fillRect(x - tw * 0.5, y - 24, tw, 13);
-    ctx.strokeStyle = elKey === 'random' ? 'rgba(214, 174, 92, 0.65)' : el.color;
-    ctx.lineWidth = 0.9;
-    ctx.strokeRect(x - tw * 0.5, y - 24, tw, 13);
-    ctx.fillStyle = '#f5ecd7';
+    const fFont = '800 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+    const tw = this._measureCached(ctx, fFont, txt) + 12;
+    this._drawPlaque(
+      ctx, x - tw * 0.5, y - 25, tw, 14, 7,
+      'rgba(22, 20, 28, 0.92)', 'rgba(11, 10, 14, 0.95)',
+      elKey === 'random' ? 'rgba(218, 178, 96, 0.72)' : el.color,
+      0.95
+    );
+    ctx.font = fFont;
+    ctx.fillStyle = '#f8efd8';
     ctx.textAlign = 'center';
-    ctx.fillText(txt, x, y - 14.5);
+    ctx.fillText(txt, x, y - 14.8);
     ctx.restore();
   }
 
@@ -1083,13 +1409,11 @@ export class GameRenderer {
     } else if (!isWild && (def.passiveTier >= 1 || def.traits.includes('aura_atk') || def.traits.includes('aura_def'))) {
       const pulse = 1 + Math.sin(this.time * 4.8 + u.animSeed) * 0.06 + (u.passiveFlash || 0) * 0.26;
       ctx.strokeStyle = atkEl.color;
-      ctx.globalAlpha = 0.28 + (def.passiveTier >= 2 ? 0.16 : 0) + (u.passiveFlash || 0) * 0.42;
-      ctx.lineWidth = def.passiveTier >= 2 ? 2.2 : 1.5;
-      ctx.setLineDash([6, 5]);
+      ctx.globalAlpha = 0.24 + (def.passiveTier >= 2 ? 0.14 : 0) + (u.passiveFlash || 0) * 0.40;
+      ctx.lineWidth = def.passiveTier >= 2 ? 2.0 : 1.4;
       ctx.beginPath();
-      ctx.ellipse(x, y + half * 0.40, half * 0.75 * pulse, half * 0.35 * pulse, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + half * 0.40, half * 0.74 * pulse, half * 0.34 * pulse, 0, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
       ctx.globalAlpha = 1;
     }
 
@@ -1107,20 +1431,22 @@ export class GameRenderer {
     if (def.legendary && isWild) ringColor = 'rgba(216, 148, 255, 0.95)';
 
     if (isSelected || def.isMega || u.isPlazaBoss) {
-      ctx.strokeStyle = isSelected ? 'rgba(255, 224, 130, 0.35)' : (u.isPlazaBoss ? 'rgba(255, 60, 95, 0.35)' : 'rgba(240, 171, 252, 0.35)');
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = isSelected ? 'rgba(255, 224, 110, 0.55)' : (u.isPlazaBoss ? 'rgba(255, 60, 95, 0.35)' : 'rgba(240, 171, 252, 0.35)');
+      ctx.lineWidth = isSelected ? 6 : 5;
       ctx.beginPath();
-      ctx.ellipse(x, y + half * 0.38, half * 0.6, half * 0.28, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, y + half * 0.38, half * 0.64, half * 0.30, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
-    ctx.strokeStyle = isSelected ? '#ffe082' : ringColor;
-    ctx.lineWidth = isSelected ? 2.4 : (def.isMega || u.isPlazaBoss ? 2.6 : (def.legendary ? 2.1 : 1.5));
+    ctx.strokeStyle = isSelected ? '#ffe580' : ringColor;
+    ctx.lineWidth = isSelected ? 2.6 : (def.isMega || u.isPlazaBoss ? 2.6 : (def.legendary ? 2.1 : 1.5));
     ctx.beginPath();
     ctx.ellipse(x, y + half * 0.38, half * 0.58, half * 0.27, 0, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 3b. Back-layer orbiting MEGA/Boss crystals
-    this._drawAmbientLifeParticles(ctx, x, y + totalLift, half, def, u, true, isWild);
+    // 3b. Back-layer orbiting MEGA/Boss crystals (skip on regular wilds to save GPU blend switches!)
+    if (def.isMega || u.isPlazaBoss) {
+      this._drawAmbientLifeParticles(ctx, x, y + totalLift, half, def, u, true, isWild);
+    }
 
     // 4. PROCEDURAL ANIMATED CREATURE MESH RIG
     const aspectFixY = this.scaleX / Math.max(0.01, this.scaleY);
@@ -1142,19 +1468,27 @@ export class GameRenderer {
     }
     ctx.restore();
 
-    // 4b. Front-layer ambient life motes & MEGA/Boss crystals
-    this._drawAmbientLifeParticles(ctx, x, y + totalLift, half, def, u, false, isWild);
+    // 4b. Front-layer ambient life motes ONLY on evolved/MEGA/Boss/selected units (zero blend-mode thrash on 18 idle wilds!)
+    if (!isWild || isSelected || def.legendary) {
+      this._drawAmbientLifeParticles(ctx, x, y + totalLift, half, def, u, false, isWild);
+    }
 
-    // Pulsing "🌟本波超进" Beacon (ONLY when Lv.100 MAX + matched on current wave's 7 pedestals!) OR Golden "▲"
-    if (side === 'ally' && canMega) {
+    // Direct Visual Catch Prompt above Selected Wild Creature ("✦ 再点抓取 20G")!
+    if (isWild && isSelected) {
+      const cy = y - half * 0.96 - 17 + totalLift + Math.sin(this.time * 8) * 2.5;
+      const promptTxt = `✦ 再点抓取 ${def.catchCost}G`;
+      const pFont = '900 10px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const pw = this._measureCached(ctx, pFont, promptTxt) + 14;
+      this._drawPlaque(ctx, x - pw * 0.5, cy - 10, pw, 18, 9, 'rgba(184, 114, 20, 0.96)', 'rgba(98, 56, 8, 0.98)', '#fff0a8', 1.4);
+      ctx.font = pFont;
+      ctx.fillStyle = '#fff9db';
+      ctx.textAlign = 'center';
+      ctx.fillText(promptTxt, x, cy + 2.5);
+    } else if (side === 'ally' && canMega) {
       const cy = y - half * 0.96 - 16 + totalLift + Math.sin(this.time * 6 + u.animSeed) * 3;
-      ctx.fillStyle = 'rgba(42, 14, 62, 0.94)';
-      ctx.strokeStyle = '#ffe066';
-      ctx.lineWidth = 1.6;
-      ctx.fillRect(x - 30, cy - 9, 60, 16);
-      ctx.strokeRect(x - 30, cy - 9, 60, 16);
+      this._drawPlaque(ctx, x - 31, cy - 9, 62, 17, 8.5, 'rgba(84, 28, 118, 0.95)', 'rgba(42, 14, 62, 0.97)', '#ffe066', 1.5);
       ctx.fillStyle = '#ffe066';
-      ctx.font = '900 10px "Microsoft YaHei", sans-serif';
+      ctx.font = '900 10px "PingFang SC", "Microsoft YaHei", sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('🌟可超进', x, cy + 3);
     } else if (canEvolve && side === 'ally') {
@@ -1185,7 +1519,7 @@ export class GameRenderer {
     }
 
     // 5. HP Bar + Ultimate Energy Bar
-    if (!isWild || isSelected || def.legendary) {
+    if (!isWild || def.legendary) {
       const bw = u.isPlazaBoss ? 112 : Math.max(34, Math.min(68, size * 0.72));
       const bh = u.isPlazaBoss ? 7 : 4.5;
       const bx = x - bw * 0.5;
@@ -1207,7 +1541,7 @@ export class GameRenderer {
       }
     }
 
-    // 6. Clutter-Free Minimal Badges (NO creature names on the battlefield — keeps late-game swarms ultra-clean!)
+    // 6. Clutter-Free Minimal Rounded Badges (Cached text widths — zero measureText per-frame cost!)
     if (!u.skipLabel) {
       const ly = y + half * 0.52 + 8;
       const canFamilyMega = this._currentSim
@@ -1215,47 +1549,43 @@ export class GameRenderer {
         : Boolean(def.familyMegaId);
 
       if (isWild && !u.isPlazaBoss) {
-        // Wild Pen: tiny price coin badge only (✦ marks THIS match's random 8 MEGA cores, ★ marks Mythics)
         const prefix = def.legendary ? '★' : (canFamilyMega ? '✦' : '');
         const pricePart = `${prefix}${def.catchCost}G`;
-        ctx.font = (def.legendary || canFamilyMega)
+        const bFont = (def.legendary || canFamilyMega)
           ? '800 9px "PingFang SC", "Microsoft YaHei", sans-serif'
           : '700 8px "PingFang SC", "Microsoft YaHei", sans-serif';
-        const tw = ctx.measureText(pricePart).width + 7;
-        const pillH = 11.5;
+        const tw = this._measureCached(ctx, bFont, pricePart) + 9;
+        const pillH = 12.5;
         const rx = x - tw * 0.5;
-        const ry = ly - pillH + 2.5;
+        const ry = ly - pillH + 2.8;
 
-        ctx.fillStyle = def.legendary
-          ? 'rgba(42, 24, 9, 0.92)'
-          : (canFamilyMega ? 'rgba(30, 22, 10, 0.9)' : 'rgba(11, 12, 16, 0.78)');
-        ctx.fillRect(rx, ry, tw, pillH);
-        ctx.strokeStyle = def.legendary
-          ? 'rgba(255, 220, 120, 0.9)'
-          : (isSelected ? 'rgba(255, 224, 140, 0.92)' : (canFamilyMega ? 'rgba(234, 184, 78, 0.72)' : 'rgba(170, 152, 118, 0.25)'));
-        ctx.lineWidth = (def.legendary || isSelected || canFamilyMega) ? 1.0 : 0.65;
-        ctx.strokeRect(rx, ry, tw, pillH);
+        const bgTop = isSelected
+          ? 'rgba(136, 84, 14, 0.96)'
+          : (def.legendary ? 'rgba(64, 34, 12, 0.94)' : (canFamilyMega ? 'rgba(42, 30, 14, 0.92)' : 'rgba(18, 20, 26, 0.82)'));
+        const borderC = isSelected
+          ? '#fff0a3'
+          : (def.legendary ? 'rgba(255, 220, 120, 0.92)' : (canFamilyMega ? 'rgba(234, 184, 78, 0.78)' : 'rgba(176, 158, 124, 0.34)'));
+        this._drawPlaque(ctx, rx, ry, tw, pillH, 6, bgTop, null, borderC, (def.legendary || isSelected || canFamilyMega) ? 1.05 : 0.7);
 
+        ctx.font = bFont;
         ctx.textAlign = 'center';
-        ctx.fillStyle = def.legendary ? '#ffe8a3' : (canFamilyMega ? '#ffd978' : '#e6c57a');
+        ctx.fillStyle = isSelected ? '#fff9db' : (def.legendary ? '#ffe8a3' : (canFamilyMega ? '#ffd978' : '#e6c57a'));
         ctx.fillText(pricePart, x, ly);
       } else if (u.isPlazaBoss || def.isMega || (side === 'ally' && def.isMaxNormal)) {
-        // Battle / Prep: ZERO names on regular units; only crisp minimal crown/tier pips on Boss, MEGA, and Lv.100 allies!
         const badgeTxt = u.isPlazaBoss
           ? `☠ ${u.title || '魔窟霸主'}`
           : (def.isMega ? '★ MEGA' : (canFamilyMega ? '✦ Lv.100' : 'Lv.100'));
-        ctx.font = (u.isPlazaBoss || def.isMega)
+        const bFont = (u.isPlazaBoss || def.isMega)
           ? '800 9.5px "PingFang SC", "Microsoft YaHei", sans-serif'
           : '800 8.5px "PingFang SC", "Microsoft YaHei", sans-serif';
-        const tw = ctx.measureText(badgeTxt).width + 8;
-        const pillH = 12;
+        const tw = this._measureCached(ctx, bFont, badgeTxt) + 10;
+        const pillH = 13;
         const rx = x - tw * 0.5;
-        const ry = ly - pillH + 2.5;
-        ctx.fillStyle = u.isPlazaBoss ? 'rgba(64, 10, 20, 0.94)' : (def.isMega ? 'rgba(50, 28, 8, 0.92)' : 'rgba(14, 13, 18, 0.85)');
-        ctx.fillRect(rx, ry, tw, pillH);
-        ctx.strokeStyle = u.isPlazaBoss ? '#ff6b81' : (def.isMega ? '#ffe066' : 'rgba(222, 180, 92, 0.65)');
-        ctx.lineWidth = (u.isPlazaBoss || def.isMega) ? 1.15 : 0.8;
-        ctx.strokeRect(rx, ry, tw, pillH);
+        const ry = ly - pillH + 2.8;
+        const bgTop = u.isPlazaBoss ? 'rgba(84, 14, 26, 0.95)' : (def.isMega ? 'rgba(72, 40, 10, 0.94)' : 'rgba(20, 20, 28, 0.88)');
+        const borderC = u.isPlazaBoss ? '#ff6b81' : (def.isMega ? '#ffe066' : 'rgba(222, 180, 92, 0.72)');
+        this._drawPlaque(ctx, rx, ry, tw, pillH, 6.5, bgTop, null, borderC, (u.isPlazaBoss || def.isMega) ? 1.2 : 0.85);
+        ctx.font = bFont;
         ctx.fillStyle = u.isPlazaBoss ? '#ffccd5' : (def.isMega ? '#ffe89c' : '#f3d78a');
         ctx.textAlign = 'center';
         ctx.fillText(badgeTxt, x, ly);
@@ -1340,25 +1670,24 @@ export class GameRenderer {
     const eastX = core.x + core.w;                        // 2268
     const eastW = (strip.x + strip.w) - eastX;            // 924
 
-    // 1. Hand-Painted West & East Ancient Ruin Wings (NO MORE EMPTY BOXES!)
+    // 1. Unified Seamless 3128x680 Central Relic Plaza Panorama (sliced from a single continuous artwork — ZERO seam bars!)
     ctx.save();
     const westImg = assets.getBg('plaza_west');
     if (westImg) {
-      ctx.drawImage(westImg, strip.x, strip.y, westW, strip.h);
+      ctx.drawImage(westImg, strip.x, strip.y, westW + 0.8, strip.h);
     } else {
-      ctx.fillStyle = '#141c27';
+      ctx.fillStyle = '#18222e';
       ctx.fillRect(strip.x, strip.y, westW, strip.h);
     }
 
     const eastImg = assets.getBg('plaza_east');
     if (eastImg) {
-      ctx.drawImage(eastImg, eastX, strip.y, eastW, strip.h);
+      ctx.drawImage(eastImg, eastX - 0.8, strip.y, eastW + 0.8, strip.h);
     } else {
-      ctx.fillStyle = '#141c27';
+      ctx.fillStyle = '#18222e';
       ctx.fillRect(eastX, strip.y, eastW, strip.h);
     }
 
-    // 2. Core Painted Central Plaza (assets/bg/bg_plaza.jpg)
     const bgImg = assets.getBg('plaza');
     if (bgImg) {
       ctx.drawImage(bgImg, core.x, core.y, core.w, core.h);
@@ -1367,52 +1696,40 @@ export class GameRenderer {
       ctx.fillRect(core.x, core.y, core.w, core.h);
     }
 
-    // Soft feathered stone-arch shadow across the two wing-to-plaza seams so all 3 artworks merge organically
-    for (const seamX of [core.x, eastX]) {
-      const seamGrad = ctx.createLinearGradient(seamX - 38, strip.y, seamX + 38, strip.y);
-      seamGrad.addColorStop(0, 'rgba(8, 12, 18, 0)');
-      seamGrad.addColorStop(0.5, 'rgba(8, 12, 18, 0.58)');
-      seamGrad.addColorStop(1, 'rgba(8, 12, 18, 0)');
-      ctx.fillStyle = seamGrad;
-      ctx.fillRect(seamX - 38, strip.y, 76, strip.h);
-
-      // Subtle gilded carved stone threshold line
-      ctx.strokeStyle = 'rgba(214, 174, 92, 0.24)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(seamX, strip.y + 18);
-      ctx.lineTo(seamX, strip.y + strip.h - 18);
-      ctx.stroke();
-    }
-
     // Subtle living magical glows over West Wing Sapphire Fountain & East Wing Golden Crystal Shrine!
     const pulse = 0.55 + Math.sin(this.time * 2.6) * 0.2;
     ctx.globalCompositeOperation = 'lighter';
-    const fX = strip.x + westW * 0.39;
-    const fY = strip.y + strip.h * 0.44;
+    const fX = strip.x + westW * 0.34;
+    const fY = strip.y + strip.h * 0.54;
     const fg = ctx.createRadialGradient(fX, fY, 8, fX, fY, 130);
-    fg.addColorStop(0, `rgba(96, 218, 255, ${0.28 * pulse})`);
+    fg.addColorStop(0, `rgba(96, 218, 255, ${0.26 * pulse})`);
     fg.addColorStop(1, 'rgba(96, 218, 255, 0)');
     ctx.fillStyle = fg;
     ctx.beginPath();
     ctx.arc(fX, fY, 130, 0, Math.PI * 2);
     ctx.fill();
 
-    const sX = eastX + eastW * 0.79;
-    const sY = strip.y + strip.h * 0.23;
-    const sg = ctx.createRadialGradient(sX, sY, 8, sX, sY, 115);
-    sg.addColorStop(0, `rgba(255, 198, 72, ${0.34 * pulse})`);
+    const sX = eastX + eastW * 0.78;
+    const sY = strip.y + strip.h * 0.25;
+    const sg = ctx.createRadialGradient(sX, sY, 8, sX, sY, 120);
+    sg.addColorStop(0, `rgba(255, 198, 72, ${0.32 * pulse})`);
     sg.addColorStop(1, 'rgba(255, 198, 72, 0)');
     ctx.fillStyle = sg;
     ctx.beginPath();
-    ctx.arc(sX, sY, 115, 0, Math.PI * 2);
+    ctx.arc(sX, sY, 120, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalCompositeOperation = 'source-over';
 
-    // Outer continuous burnished-gold border framing the entire 3128x680 Relic Boulevard
-    ctx.strokeStyle = 'rgba(214, 174, 92, 0.52)';
-    ctx.lineWidth = isOverview ? 6 : 3;
-    ctx.strokeRect(strip.x, strip.y, strip.w, strip.h);
+    // Sculpted beveled antique-gold architectural border framing the entire unified Relic Boulevard
+    this._drawBeveledStoneFrame(
+      ctx,
+      strip.x, strip.y, strip.w, strip.h,
+      'rgba(10, 12, 16, 0.88)',
+      'rgba(218, 174, 88, 0.72)',
+      'rgba(255, 240, 190, 0.34)',
+      isOverview,
+      true
+    );
     ctx.restore();
 
     // 3. CENTRAL HEXAGRAM BOSS SUMMONING SOURCE (Wave 10+ invades EVERY alive player's arena!)
@@ -1423,39 +1740,38 @@ export class GameRenderer {
     if (sim.wave < sim.bossUnlockWave || !sim.plazaBoss) {
       const leftWaves = Math.max(1, sim.bossUnlockWave - sim.wave);
       ctx.save();
-      const pulse = 0.55 + Math.sin(this.time * 3) * 0.2;
-      ctx.strokeStyle = `rgba(114, 239, 221, ${pulse * 0.55})`;
-      ctx.lineWidth = isOverview ? 5 : 2.2;
-      ctx.setLineDash([10, 6]);
+      const sealPulse = 0.55 + Math.sin(this.time * 3) * 0.2;
+      ctx.strokeStyle = `rgba(114, 239, 221, ${sealPulse * 0.48})`;
+      ctx.lineWidth = isOverview ? 4.5 : 2.0;
+      ctx.setLineDash([10, 7]);
       ctx.beginPath();
-      ctx.arc(hx, hy, 128, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 126, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
 
       const txt = isOverview
         ? `⚡ 魔窟封印 · 第${sim.bossUnlockWave}波降临全图`
-        : `⚡ 魔窟封印 · 第 ${sim.bossUnlockWave} 波起每波派霸主杀入全图战场（还剩 ${leftWaves} 波）`;
-      ctx.font = isOverview ? '900 28px "Microsoft YaHei", sans-serif' : '800 12px "Microsoft YaHei", sans-serif';
-      const tw = ctx.measureText(txt).width + (isOverview ? 30 : 20);
-      const th = isOverview ? 48 : 26;
-      ctx.fillStyle = 'rgba(10, 16, 26, 0.88)';
-      ctx.fillRect(hx - tw * 0.5, hy - th * 0.5, tw, th);
-      ctx.strokeStyle = 'rgba(114, 239, 221, 0.72)';
-      ctx.lineWidth = isOverview ? 3 : 1.4;
-      ctx.strokeRect(hx - tw * 0.5, hy - th * 0.5, tw, th);
-      ctx.fillStyle = '#a5f3fc';
+        : `⚡ 魔窟封印 · 第 ${sim.bossUnlockWave} 波起每波派霸主杀入全图（还剩 ${leftWaves} 波）`;
+      const hFont = isOverview ? '900 28px "PingFang SC", "Microsoft YaHei", sans-serif' : '800 12px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const tw = this._measureCached(ctx, hFont, txt) + (isOverview ? 36 : 24);
+      const th = isOverview ? 48 : 27;
+      // Sit neatly below the carved summoning circle so the beautiful glowing runes shine unobstructed!
+      const tagY = isOverview ? hy - th * 0.5 : hy + 112;
+      this._drawPlaque(ctx, hx - tw * 0.5, tagY, tw, th, th * 0.5, 'rgba(14, 24, 34, 0.90)', 'rgba(8, 13, 20, 0.94)', 'rgba(114, 239, 221, 0.72)', isOverview ? 3 : 1.4);
+      ctx.font = hFont;
+      ctx.fillStyle = '#baf6ff';
       ctx.textAlign = 'center';
-      ctx.fillText(txt, hx, hy + (isOverview ? 10 : 4));
+      ctx.fillText(txt, hx, tagY + (isOverview ? 33 : 17.5));
       ctx.restore();
     } else {
       const boss = sim.plazaBoss;
       ctx.save();
-      const pulse = 1 + Math.sin(this.time * 4.5) * 0.05;
+      const bPulse = 1 + Math.sin(this.time * 4.5) * 0.05;
       ctx.strokeStyle = 'rgba(255, 65, 95, 0.78)';
       ctx.lineWidth = isOverview ? 6 : 3;
       ctx.setLineDash([12, 6]);
       ctx.beginPath();
-      ctx.arc(hx, hy, 134 * pulse, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 134 * bPulse, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
@@ -1478,28 +1794,24 @@ export class GameRenderer {
         ? `🔥 已降临全部玩家战场 · 突防-${boss.leakLives}命 · 击杀+${boss.goldReward}G`
         : `☠ 第${sim.wave}波首领·${boss.title} (HP ${boss.maxHp.toLocaleString()}) · 开波杀入全体赛道!`;
       ctx.save();
-      ctx.font = isOverview ? '900 24px "Microsoft YaHei", sans-serif' : '800 11.5px "Microsoft YaHei", sans-serif';
-      const tw = ctx.measureText(statusLine).width + (isOverview ? 26 : 18);
-      const th = isOverview ? 42 : 24;
-      ctx.fillStyle = 'rgba(66, 10, 22, 0.92)';
-      ctx.fillRect(hx - tw * 0.5, hy + 86, tw, th);
-      ctx.strokeStyle = '#ff6b81';
-      ctx.lineWidth = isOverview ? 3 : 1.5;
-      ctx.strokeRect(hx - tw * 0.5, hy + 86, tw, th);
+      const sFont = isOverview ? '900 24px "PingFang SC", "Microsoft YaHei", sans-serif' : '800 11.5px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const tw = this._measureCached(ctx, sFont, statusLine) + (isOverview ? 30 : 22);
+      const th = isOverview ? 42 : 25;
+      this._drawPlaque(ctx, hx - tw * 0.5, hy + 88, tw, th, th * 0.5, 'rgba(84, 14, 28, 0.94)', 'rgba(42, 7, 14, 0.96)', '#ff6b81', isOverview ? 3 : 1.5);
+      ctx.font = sFont;
       ctx.fillStyle = '#ffe5ec';
       ctx.textAlign = 'center';
-      ctx.fillText(statusLine, hx, hy + 86 + (isOverview ? 29 : 16));
+      ctx.fillText(statusLine, hx, hy + 88 + (isOverview ? 29 : 16.5));
       ctx.restore();
     }
 
-    // 4. 7 STONE PEDESTALS (Each wave 4 random pedestals awaken from the 8 curated MEGA aces; 3 rest dormant!)
+    // 4. 7 STONE PEDESTALS (All 7 occupied by rotating picks from THIS match's 8 random MEGA cores!)
     if (sim.config.megaAltar && sim.megaOffers.length === 7) {
       for (let i = 0; i < 7; i++) {
         const offer = sim.megaOffers[i];
         const ped = PLAZA_PEDESTALS_WORLD[i];
 
         if (!offer) {
-          // Dormant stone pedestal — faint ancient engraved ring, zero clutter
           if (!isOverview) {
             ctx.save();
             ctx.strokeStyle = 'rgba(182, 152, 98, 0.24)';
@@ -1516,7 +1828,6 @@ export class GameRenderer {
         if (!megaDef) continue;
         const matched = Boolean(sim.findMaxedMatchForAltar(sim.human, offer.needId));
 
-        // Illuminated golden rune ring sitting dead-center on the painted stone top
         ctx.save();
         ctx.strokeStyle = matched ? '#ffe066' : 'rgba(232, 186, 86, 0.72)';
         ctx.lineWidth = isOverview ? 5 : (matched ? 2.6 : 1.6);
@@ -1525,7 +1836,6 @@ export class GameRenderer {
         ctx.stroke();
         ctx.restore();
 
-        // Spirit stands squarely ON TOP of the stone plinth (feet/shadow centered at ped.x, ped.y)
         this._drawMonsterSprite(ctx, {
           typeId: offer.megaId,
           x: ped.x,
@@ -1537,23 +1847,25 @@ export class GameRenderer {
           skipLabel: true,
         }, 'wild', matched, false, false, false, 0.76, isOverview);
 
-        // Compact single-line forged-gold pedestal tag pinned on the stone front face (zero overlap with neighbors!)
         if (!isOverview) {
           const pillTxt = matched ? '★ 点击超进!' : `✦ ${offer.needName}`;
           ctx.save();
-          ctx.font = '800 9px "PingFang SC", "Microsoft YaHei", sans-serif';
-          const tw = ctx.measureText(pillTxt).width + 10;
-          const ph = 14;
+          const pFont = '800 9px "PingFang SC", "Microsoft YaHei", sans-serif';
+          const tw = this._measureCached(ctx, pFont, pillTxt) + 12;
+          const ph = 15;
           const px = ped.x - tw * 0.5;
           const py = ped.y + 12;
-          ctx.fillStyle = matched ? 'rgba(72, 42, 8, 0.94)' : 'rgba(13, 12, 16, 0.88)';
-          ctx.fillRect(px, py, tw, ph);
-          ctx.strokeStyle = matched ? '#ffe066' : 'rgba(214, 174, 92, 0.58)';
-          ctx.lineWidth = matched ? 1.4 : 0.9;
-          ctx.strokeRect(px, py, tw, ph);
+          this._drawPlaque(
+            ctx, px, py, tw, ph, 7.5,
+            matched ? 'rgba(136, 78, 14, 0.96)' : 'rgba(22, 20, 28, 0.90)',
+            matched ? 'rgba(68, 36, 6, 0.98)' : 'rgba(10, 10, 14, 0.94)',
+            matched ? '#ffe066' : 'rgba(218, 178, 96, 0.65)',
+            matched ? 1.4 : 0.95
+          );
+          ctx.font = pFont;
           ctx.textAlign = 'center';
-          ctx.fillStyle = matched ? '#fff3bf' : '#eed8a1';
-          ctx.fillText(pillTxt, ped.x, py + 10.2);
+          ctx.fillStyle = matched ? '#fff3bf' : '#f2ddaa';
+          ctx.fillText(pillTxt, ped.x, py + 10.6);
           ctx.restore();
         }
       }
@@ -1561,21 +1873,18 @@ export class GameRenderer {
 
     if (isOverview) {
       ctx.save();
-      ctx.font = '900 28px "Songti SC", "Microsoft YaHei", serif';
+      const lFont = '900 28px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.font = lFont;
       ctx.textAlign = 'center';
       const landmarks = [
-        { x: strip.x + westW * 0.5, y: strip.y + strip.h - 42, txt: '星辉秘泉 · 遗迹西翼', col: '#93e5ff', border: 'rgba(114, 224, 255, 0.55)' },
-        { x: core.x + 975,          y: core.y + 84,          txt: '★ 7座超进神坛 · 本局8核轮换', col: '#ffe58f', border: 'rgba(255, 224, 102, 0.72)' },
-        { x: eastX + eastW * 0.5,   y: strip.y + strip.h - 42, txt: '黄金晶殿 · 遗迹东翼', col: '#ffd98a', border: 'rgba(244, 196, 78, 0.55)' },
+        { x: strip.x + westW * 0.42, y: strip.y + strip.h - 42, txt: '星辉秘泉 · 遗迹西翼', col: '#a8ecff', border: 'rgba(114, 224, 255, 0.62)' },
+        { x: core.x + 975,           y: core.y + 84,            txt: '★ 7座超进神坛 · 本局8核轮换', col: '#ffe58f', border: 'rgba(255, 224, 102, 0.78)' },
+        { x: eastX + eastW * 0.54,   y: strip.y + strip.h - 42, txt: '黄金晶殿 · 遗迹东翼', col: '#ffd98a', border: 'rgba(244, 196, 78, 0.62)' },
       ];
       for (const lm of landmarks) {
-        const tw = ctx.measureText(lm.txt).width + 32;
-        const th = 44;
-        ctx.fillStyle = 'rgba(10, 14, 22, 0.82)';
-        ctx.fillRect(lm.x - tw * 0.5, lm.y - th * 0.68, tw, th);
-        ctx.strokeStyle = lm.border;
-        ctx.lineWidth = 2.5;
-        ctx.strokeRect(lm.x - tw * 0.5, lm.y - th * 0.68, tw, th);
+        const tw = this._measureCached(ctx, lFont, lm.txt) + 36;
+        const th = 46;
+        this._drawPlaque(ctx, lm.x - tw * 0.5, lm.y - th * 0.68, tw, th, th * 0.5, 'rgba(18, 22, 32, 0.88)', 'rgba(8, 12, 18, 0.92)', lm.border, 2.5);
         ctx.fillStyle = lm.col;
         ctx.fillText(lm.txt, lm.x, lm.y);
       }

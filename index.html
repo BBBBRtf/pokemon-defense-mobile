@@ -3,11 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#141c24" />
   <title>暗渊灵契 · 遗迹决斗 | ABYSSAL PACT</title>
+  <link rel="manifest" href="manifest.json" />
   <link rel="icon" href="assets/sprites/relic_seal.png" type="image/png" />
-  <link rel="stylesheet" href="css/style.css?v=13" />
+  <link rel="stylesheet" href="css/style.css?v=17" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
 <body>
@@ -25,6 +28,9 @@
           </div>
         </button>
         <div class="home-top-actions">
+          <button id="btn-lobby-fullscreen" class="circle-action-btn" title="切换全屏游玩">
+            <span id="lobby-fs-label">全屏</span>
+          </button>
           <button id="btn-open-codex" class="circle-action-btn" title="灵兽图鉴与超进">
             <span>图鉴</span>
           </button>
@@ -53,7 +59,7 @@
             <button class="mode-card active" data-val="duel">
               <span class="mc-tag">推荐</span>
               <span class="mc-title">经典慢打</span>
-              <span class="mc-desc">320金 · 慢热养成</span>
+              <span class="mc-desc">350金 · 慢热养成</span>
             </button>
             <button class="mode-card" data-val="fast_duel">
               <span class="mc-title">轻快决斗</span>
@@ -85,12 +91,16 @@
       </div>
     </section>
 
-    <!-- ==================== 2. ZERO-OVERLAP ADAPTIVE BATTLE SCREEN (PORTRAIT / LANDSCAPE / IPAD) ==================== -->
+    <!-- ==================== 2. TRUE FULL-BLEED IMMERSIVE BATTLE SCREEN (PORTRAIT / LANDSCAPE / IPAD) ==================== -->
     <section id="game-screen" class="screen">
-      <!-- ZONE 1: FORGED OBSIDIAN & GOLD TOP HUD BAR -->
+      <!-- ZONE 1: SINGLE-ROW FLOATING OBSIDIAN-GOLD STATUS PILL (Zero Multi-Row Crowding!) -->
       <header class="battle-topbar">
         <div class="bt-left">
-          <div class="wave-chip">
+          <button id="btn-toggle-scoreboard" class="rank-pill-btn" title="10人生存榜 · 切换侦察">
+            <span id="chip-rank-dot" class="cc-dot" style="background:#e63946"></span>
+            <span id="chip-rank-text">P1 #1</span>
+          </button>
+          <div id="hud-wave-chip" class="wave-chip prep">
             <span id="hud-wave-num" class="wc-wave">第1波</span>
             <span id="hud-phase-dot" class="wc-phase prep">备战</span>
             <span id="hud-timer" class="wc-timer">00:55</span>
@@ -115,7 +125,7 @@
               <path d="M10 5.4L12.6 10 10 14.6 7.4 10z" fill="#7c4a08" opacity="0.72"/>
               <defs><radialGradient id="goldCoinGrad" cx="35%" cy="30%" r="70%"><stop offset="0%" stop-color="#fff4bf"/><stop offset="55%" stop-color="#e5aa32"/><stop offset="100%" stop-color="#8c540b"/></radialGradient></defs>
             </svg>
-            <span id="res-gold">320</span>
+            <span id="res-gold">350</span>
           </div>
           <div class="stat-badge master" title="太古神印上限（限1只神兽）">
             <svg class="hud-svg-ico relic" viewBox="0 0 20 20" aria-hidden="true">
@@ -129,42 +139,40 @@
 
         <div class="bt-right">
           <button id="btn-speed" class="top-mini-btn" title="切换倍速（0.75X / 1X / 1.5X / 2X）">1X</button>
-          <button id="btn-top-menu" class="top-mini-btn" title="菜单与图鉴" aria-label="打开菜单">
+          <button id="btn-fullscreen" class="top-mini-btn icon-btn" title="全屏 / 沉浸极简视野" aria-label="切换全屏">
+            <svg id="fs-ico-svg" class="hud-svg-sm" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 6.5V3h3.5M11.5 3H15v3.5M15 11.5V15h-3.5M6.5 15H3v-3.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button id="btn-top-menu" class="top-mini-btn icon-btn" title="菜单与图鉴" aria-label="打开菜单">
             <svg class="hud-svg-sm" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 4.5h13M2.5 9h13M2.5 13.5h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
           </button>
         </div>
       </header>
 
-      <!-- ZONE 2: FULL-HEIGHT UNOBSTRUCTED SEAMLESS FULL-WORLD STAGE -->
+      <!-- Hidden legacy stat holder so JS stays 100% compatible without cluttering the screen -->
+      <span id="chip-army-text" class="hidden" aria-hidden="true"></span>
+
+      <!-- ZONE 2: 100% EDGE-TO-EDGE FULLSCREEN SEAMLESS WORLD STAGE -->
       <main class="battle-stage" id="battle-stage">
         <canvas id="game-canvas"></canvas>
 
-        <!-- Sculpted Dark-Bronze Stage Corner Crests -->
-        <div class="stage-corner-left">
-          <button id="btn-toggle-scoreboard" class="corner-chip">
-            <span id="chip-rank-dot" class="cc-dot" style="background:#e63946"></span>
-            <span id="chip-rank-text">P1 · #1/10 榜</span>
-          </button>
-          <span id="chip-army-text" class="corner-stat-chip">我军 0 · 野生 18</span>
-        </div>
-
-        <div class="stage-corner-right">
-          <button id="btn-toggle-map" class="corner-chip map-chip">
+        <!-- Cohesive Spyglass Zoom + Minimap Capsule -->
+        <div class="zoom-controls" aria-label="缩放与小地图">
+          <button id="btn-toggle-map" class="zoom-btn zoom-map-btn" title="全图小地图 · 手动寻蛋" aria-label="小地图">
             <svg class="hud-svg-xs gold-ico" viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/>
-              <polygon points="8,3 9.7,8 8,13 6.3,8" fill="currentColor"/>
+              <circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+              <polygon points="8,2.8 9.9,8 8,13.2 6.1,8" fill="currentColor"/>
             </svg>
-            <span id="chip-map-label">小地图 · 寻蛋</span>
           </button>
-        </div>
-
-        <!-- Cohesive Forged-Brass Spyglass Zoom Rail -->
-        <div class="zoom-controls" aria-label="缩放视角">
           <button id="btn-zoom-in" class="zoom-btn" title="放大视角" aria-label="放大">＋</button>
           <button id="btn-zoom-reset" class="zoom-btn zoom-val" title="回到我方 / 切换视角">1.0×</button>
           <button id="btn-zoom-out" class="zoom-btn" title="缩小视角（可拉小看全图）" aria-label="缩小">－</button>
           <button id="btn-zoom-world" class="zoom-btn zoom-world-btn" title="一键全图总览 / 回我方">全图</button>
         </div>
+
+        <!-- Restore HUD floating pill when in Immersive Clean Fullscreen mode -->
+        <button id="btn-exit-immersive" class="immersive-restore-btn hidden" title="恢复底部操作栏">
+          <span>显示操作栏</span>
+        </button>
 
         <!-- Compact Docked 10-Biome Minimap -->
         <div class="desktop-minimap-dock" id="minimap-panel">
@@ -181,7 +189,7 @@
           </div>
         </div>
 
-        <!-- Compact Broadcast Ribbon -->
+        <!-- Non-Blocking Pointer-Transparent Broadcast Toast -->
         <div id="broadcast-banner" class="broadcast-banner hidden"></div>
 
         <!-- Spectating Other Biome / Central Plaza / Full World Banner -->
@@ -190,7 +198,7 @@
           <button id="btn-return-home" class="skip-wave-btn">回我方</button>
         </div>
 
-        <!-- Floating Wild Creature Card -->
+        <!-- Docked Non-Blocking Wild Creature Inspect Bar (NEVER covers wild creatures under finger!) -->
         <div id="wild-popup" class="wild-popup hidden">
           <div class="wp-top-row">
             <div class="portrait-frame small"><img id="wp-portrait" src="" alt="" /></div>
@@ -198,35 +206,37 @@
               <div class="wp-header">
                 <span id="wp-name" class="wp-name">烈焰火精灵</span>
                 <span id="wp-types" class="wp-types"></span>
+                <span id="wp-role-row" class="wp-role-row"></span>
               </div>
-              <div id="wp-role-row" class="wp-role-row"></div>
               <div id="wp-stats" class="wp-stats">HP 240 · DPS 18 · 射程450</div>
+              <div id="wp-skill-box" class="wp-skill-box"></div>
             </div>
-            <button id="btn-close-wild" class="wp-close" aria-label="关闭卡片">✕</button>
-          </div>
-          <div id="wp-skill-box" class="wp-skill-box"></div>
-          <div class="wp-actions">
-            <button id="btn-catch-wild" class="wp-btn catch">契约 20G (100%)</button>
-            <button id="btn-rock-wild" class="wp-btn rock">驱赶</button>
+            <div class="wp-actions">
+              <button id="btn-catch-wild" class="wp-btn catch">契约 20G</button>
+              <div class="wp-sub-actions">
+                <button id="btn-rock-wild" class="wp-btn rock" title="驱赶刷新空位">驱赶</button>
+                <button id="btn-close-wild" class="wp-close" aria-label="关闭卡片">✕</button>
+              </div>
+            </div>
           </div>
         </div>
       </main>
 
-      <!-- ZONE 3: SCULPTED FORGED-GOLD AAA COMMAND DOCK -->
+      <!-- ZONE 3: SLEEK FLOATING CAPSULE COMMAND DOCK (Portrait & Landscape!) -->
       <footer class="battle-bottombar">
         <div id="bottom-nav-view" class="bottom-nav-grid">
           <button id="btn-open-army" class="nav-action-btn gold-nav">
             <span class="dock-medallion">
               <img src="assets/ui/icon_army.jpg" class="dock-icon-img" alt="" />
             </span>
-            <span class="nab-lbl">军团布阵</span>
+            <span id="army-nav-label" class="nab-lbl">军团</span>
             <span id="army-evo-badge" class="nav-badge gold hidden">0</span>
           </button>
           <button id="btn-open-finder" class="nav-action-btn">
             <span class="dock-medallion">
               <img src="assets/ui/icon_finder.jpg" class="dock-icon-img" alt="" />
             </span>
-            <span id="finder-btn-label" class="nab-lbl">搜寻:随机</span>
+            <span id="finder-btn-label" class="nab-lbl">搜寻</span>
           </button>
           <button id="btn-open-altar" class="nav-action-btn mega-nav dock-btn-hero">
             <span class="dock-medallion hero-medallion">
@@ -239,13 +249,13 @@
             <span class="dock-medallion">
               <img src="assets/ui/icon_plaza.jpg" class="dock-icon-img" alt="" />
             </span>
-            <span id="plaza-nav-label" class="nab-lbl">中央广场</span>
+            <span id="plaza-nav-label" class="nab-lbl">广场</span>
           </button>
           <button id="btn-world-overview" class="nav-action-btn overview-nav">
             <span class="dock-medallion">
               <img src="assets/ui/icon_world.jpg" class="dock-icon-img" alt="" />
             </span>
-            <span id="overview-nav-label" class="nab-lbl">全图总览</span>
+            <span id="overview-nav-label" class="nab-lbl">全图</span>
           </button>
         </div>
 
@@ -374,6 +384,11 @@
           <button id="btn-menu-arrange" class="menu-row-btn">
             <span class="menu-ico-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5.5h14M3 10h14M3 14.5h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="7" cy="5.5" r="1.6" fill="currentColor"/><circle cx="13" cy="10" r="1.6" fill="currentColor"/><circle cx="10" cy="14.5" r="1.6" fill="currentColor"/></svg></span>
             <span class="menu-row-text">一键智能三排布阵（前坦 / 中群 / 后射）</span>
+            <span class="menu-row-arrow">›</span>
+          </button>
+          <button id="btn-menu-fullscreen" class="menu-row-btn">
+            <span class="menu-ico-wrap"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 7.5V3.5h4M12.5 3.5h4v4M16.5 12.5v4h-4M7.5 16.5h-4v-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+            <span class="menu-row-text" id="menu-fs-label">全屏 / 沉浸极简视野（收起底栏看全屏）</span>
             <span class="menu-row-arrow">›</span>
           </button>
           <button id="btn-mute" class="menu-row-btn">
@@ -544,6 +559,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=13"></script>
+  <script type="module" src="js/main.js?v=17"></script>
 </body>
 </html>

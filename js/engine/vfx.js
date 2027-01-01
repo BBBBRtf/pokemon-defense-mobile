@@ -23,9 +23,13 @@ export const SCHOOL_STYLE = {
   normal:    { main: '#e2e8f0', hi: '#ffffff', dark: '#475569', ultName: '✦ 音速连矢' },
 };
 
-// Keep per-lane VFX strictly capped (<= 165) for buttery 60 FPS on iPhone & Telegram WebView
+// Keep human lane crisp (<= 96) and AI lanes ultra-lean (<= 20, zero micro-sparks) for locked 60 FPS on mobile!
 export function pushVfx(player, fx) {
-  if (player.vfx.length >= 165) {
+  if (!player || !player.vfx) return;
+  const isMicro = fx.kind === 'spark' || fx.kind === 'scorch' || fx.kind === 'ice_shard' || fx.kind === 'flame_puff' || fx.kind === 'leaf';
+  if (player.isHuman === false && isMicro) return;
+  const cap = player.isHuman === false ? 20 : 96;
+  if (player.vfx.length >= cap) {
     const idx = player.vfx.findIndex(v => v.kind === 'spark' || v.kind === 'scorch' || v.kind === 'ice_shard' || v.kind === 'flame_puff');
     if (idx >= 0) player.vfx.splice(idx, 1);
     else player.vfx.shift();

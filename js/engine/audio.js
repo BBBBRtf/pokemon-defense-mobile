@@ -1,6 +1,7 @@
-// Studio-Grade Procedural Dark-Fantasy Web Audio Engine
-// Layered Foley noise + filtered harmonic synthesis + stone-arena convolution reverb + master compressor + stereo pan.
-// Zero external audio asset dependencies, automatic iOS/iPadOS Safari unlock, per-category smart throttling.
+// Authentic Dark-Fantasy Creature Tactics & Auto-Battler Web Audio Engine
+// Pure harmonic, bell-FM, and membrane-percussion synthesis tailored for mobile & tablet speakers:
+// - ZERO harsh white-noise static hiss, ZERO CPU-heavy ConvolverNode reverb!
+// - Lightweight hall slapback delay bus, master dynamics limiter, 16-voice polyphony cap, and automatic node disconnect() cleanup for locked 60 FPS!
 
 class SoundEngine {
   constructor() {
@@ -9,11 +10,11 @@ class SoundEngine {
     this._master = null;
     this._comp = null;
     this._dryBus = null;
-    this._reverbSend = null;
-    this._convolver = null;
-    this._whiteBuf = null;
-    this._brownBuf = null;
+    this._echoSend = null;
+    this._softNoiseBuf = null;
     this._cd = new Map();
+    this._activeVoices = 0;
+    this._maxVoices = 16;
     this._unlockWired = false;
     this._wireUnlock();
   }
@@ -41,40 +42,46 @@ class SoundEngine {
       const ctx = new AC();
       this.ctx = ctx;
 
-      // Master Compressor keeps busy multi-unit fights warm, punchy, and distortion-free
+      // Transparent Master Limiter / Compressor (prevents clipping in 30v30 clashes)
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -14;
-      comp.knee.value = 18;
-      comp.ratio.value = 5;
-      comp.attack.value = 0.004;
-      comp.release.value = 0.14;
+      comp.threshold.value = -12;
+      comp.knee.value = 14;
+      comp.ratio.value = 4.5;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.12;
 
       const master = ctx.createGain();
-      master.gain.value = 0.82;
+      master.gain.value = 0.85;
 
       const dryBus = ctx.createGain();
       dryBus.gain.value = 1.0;
 
-      // Subtle Stone-Coliseum Stereo Reverb Send (0.42s warm decay)
-      const reverbSend = ctx.createGain();
-      reverbSend.gain.value = 0.24;
-      const convolver = ctx.createConvolver();
-      convolver.buffer = this._buildReverbIR(ctx, 0.44, 2.8);
+      // Ultra-lightweight RPG Sanctuary Slapback Echo (replaces heavy FFT ConvolverNode — <0.1% CPU!)
+      const echoSend = ctx.createGain();
+      echoSend.gain.value = 0.22;
+      const delay = ctx.createDelay(0.25);
+      delay.delayTime.value = 0.088;
+      const damp = ctx.createBiquadFilter();
+      damp.type = 'lowpass';
+      damp.frequency.value = 1750;
+      const fb = ctx.createGain();
+      fb.gain.value = 0.20;
+
+      echoSend.connect(delay);
+      delay.connect(damp);
+      damp.connect(comp);
+      damp.connect(fb);
+      fb.connect(delay);
 
       dryBus.connect(comp);
-      reverbSend.connect(convolver);
-      convolver.connect(comp);
       comp.connect(master);
       master.connect(ctx.destination);
 
       this._comp = comp;
       this._master = master;
       this._dryBus = dryBus;
-      this._reverbSend = reverbSend;
-      this._convolver = convolver;
-
-      this._whiteBuf = this._buildNoiseBuffer(ctx, 1.4, false);
-      this._brownBuf = this._buildNoiseBuffer(ctx, 1.6, true);
+      this._echoSend = echoSend;
+      this._softNoiseBuf = this._buildWarmBurstBuffer(ctx);
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
@@ -82,39 +89,18 @@ class SoundEngine {
     return this.ctx;
   }
 
-  _buildNoiseBuffer(ctx, seconds, warmBrown) {
-    const len = Math.floor(ctx.sampleRate * seconds);
+  // Smooth warm low-passed velvet noise buffer (ONLY used at tiny levels for fireballs & explosions — zero harsh hiss!)
+  _buildWarmBurstBuffer(ctx) {
+    const len = Math.floor(ctx.sampleRate * 0.7);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const data = buf.getChannelData(0);
-    if (!warmBrown) {
-      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-    } else {
-      let last = 0;
-      for (let i = 0; i < len; i++) {
-        const w = Math.random() * 2 - 1;
-        last = (last + 0.045 * w) / 1.045;
-        data[i] = Math.max(-1, Math.min(1, last * 3.4));
-      }
+    const d = buf.getChannelData(0);
+    let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const raw = Math.random() * 2 - 1;
+      lp = lp * 0.82 + raw * 0.18;
+      d[i] = Math.max(-1, Math.min(1, lp * 2.3));
     }
     return buf;
-  }
-
-  _buildReverbIR(ctx, duration, decay) {
-    const sr = ctx.sampleRate;
-    const len = Math.floor(sr * duration);
-    const ir = ctx.createBuffer(2, len, sr);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = ir.getChannelData(ch);
-      let lp = 0;
-      for (let i = 0; i < len; i++) {
-        const t = i / len;
-        const env = Math.pow(1 - t, decay);
-        const raw = (Math.random() * 2 - 1) * env;
-        lp = lp * 0.62 + raw * 0.38; // Warm stone damping on high frequencies
-        d[i] = lp * 0.65;
-      }
-    }
-    return ir;
   }
 
   toggleMute() {
@@ -122,7 +108,9 @@ class SoundEngine {
     return this.muted;
   }
 
-  _canPlay(key, minGapMs) {
+  _canPlay(key, minGapMs, essential = false) {
+    if (this.muted) return false;
+    if (!essential && this._activeVoices >= this._maxVoices) return false;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const prev = this._cd.get(key) || 0;
     if (now - prev < minGapMs) return false;
@@ -130,504 +118,468 @@ class SoundEngine {
     return true;
   }
 
-  _jitter(val, pct = 0.065) {
+  _jitter(val, pct = 0.045) {
     return val * (1 + (Math.random() * 2 - 1) * pct);
   }
 
-  _connectOutput(ctx, node, pan = 0, wet = 0.25) {
-    let out = node;
-    if (pan && Math.abs(pan) > 0.02 && typeof ctx.createStereoPanner === 'function') {
-      const panner = ctx.createStereoPanner();
-      panner.pan.value = Math.max(-0.68, Math.min(0.68, pan));
-      node.connect(panner);
-      out = panner;
-    }
-    out.connect(this._dryBus);
-    if (wet > 0.01 && this._reverbSend) {
-      const wGain = ctx.createGain();
-      wGain.gain.value = Math.min(1.0, wet);
-      out.connect(wGain);
-      wGain.connect(this._reverbSend);
-    }
-  }
-
-  // Filtered harmonic voice with smooth envelope & optional reverb
-  _voice({
+  // Clean harmonic / FM-bell / membrane voice with automatic node disconnect() cleanup!
+  _tone({
     freq = 440,
-    endFreq = null,
-    dur = 0.14,
+    midFreq = 0,
+    endFreq = 0,
+    dur = 0.12,
     type = 'triangle',
     gain = 0.08,
     delay = 0,
-    attack = 0.008,
-    filterType = 'lowpass',
-    filterFreq = 0,
-    filterEnd = 0,
-    filterQ = 1.0,
+    attack = 0.005,
+    lpFreq = 0,
     pan = 0,
-    wet = 0.22,
+    echo = false,
+    essential = false,
   }) {
     const ctx = this.ensure();
     if (!ctx) return;
+    if (!essential && this._activeVoices >= this._maxVoices) return;
+
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     osc.type = type;
-    osc.frequency.setValueAtTime(Math.max(24, freq), now);
-    if (endFreq && endFreq !== freq) {
+    osc.frequency.setValueAtTime(Math.max(22, freq), now);
+    if (midFreq > 0) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(22, midFreq), now + dur * 0.42);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(22, endFreq || midFreq), now + dur);
+    } else if (endFreq > 0 && endFreq !== freq) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + dur);
     }
 
     const g = ctx.createGain();
+    const atkEnd = now + Math.min(attack, dur * 0.38);
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(Math.max(0.0002, gain), now + Math.min(attack, dur * 0.4));
+    g.gain.linearRampToValueAtTime(Math.max(0.0002, gain), atkEnd);
     g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
-    let chain = osc;
-    if (filterFreq > 0) {
+    const cleanupNodes = [osc, g];
+    let head = osc;
+
+    if (lpFreq > 0) {
       const flt = ctx.createBiquadFilter();
-      flt.type = filterType;
-      flt.Q.value = filterQ;
-      flt.frequency.setValueAtTime(Math.max(40, filterFreq), now);
-      if (filterEnd > 0 && filterEnd !== filterFreq) {
-        flt.frequency.exponentialRampToValueAtTime(Math.max(40, filterEnd), now + dur);
-      }
-      chain.connect(flt);
-      chain = flt;
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(Math.max(60, lpFreq), now);
+      head.connect(flt);
+      head = flt;
+      cleanupNodes.push(flt);
     }
-    chain.connect(g);
-    this._connectOutput(ctx, g, pan, wet);
+
+    head.connect(g);
+    let out = g;
+
+    if (pan && Math.abs(pan) > 0.04 && typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.62, Math.min(0.62, pan));
+      g.connect(panner);
+      out = panner;
+      cleanupNodes.push(panner);
+    }
+
+    out.connect(this._dryBus);
+    if (echo && this._echoSend) {
+      out.connect(this._echoSend);
+    }
+
+    this._activeVoices++;
+    osc.onended = () => {
+      this._activeVoices = Math.max(0, this._activeVoices - 1);
+      for (const n of cleanupNodes) {
+        try { n.disconnect(); } catch { /* ignore */ }
+      }
+    };
+
     osc.start(now);
-    osc.stop(now + dur + 0.03);
+    osc.stop(now + dur + 0.02);
   }
 
-  // Filtered noise Foley generator (slashes, flame whoosh, ice crackle, water splash, thunder)
-  _noise({
-    warm = false,
-    dur = 0.12,
-    gain = 0.12,
-    delay = 0,
-    attack = 0.006,
-    filterType = 'bandpass',
-    filterFreq = 1200,
-    filterEnd = 0,
-    filterQ = 1.4,
-    pan = 0,
-    wet = 0.25,
-  }) {
+  // Warm low-frequency rumble burst ONLY for deep fireball/explosion/thunder body (never static hiss!)
+  _warmRumble({ dur = 0.22, gain = 0.10, delay = 0, lpStart = 480, lpEnd = 110, pan = 0, echo = false }) {
     const ctx = this.ensure();
-    if (!ctx) return;
-    const buf = warm ? this._brownBuf : this._whiteBuf;
-    if (!buf) return;
+    if (!ctx || !this._softNoiseBuf || this._activeVoices >= this._maxVoices) return;
     const now = ctx.currentTime + delay;
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const maxOffset = Math.max(0, buf.duration - dur - 0.05);
-    const offset = maxOffset > 0 ? Math.random() * maxOffset : 0;
 
+    const src = ctx.createBufferSource();
+    src.buffer = this._softNoiseBuf;
     const flt = ctx.createBiquadFilter();
-    flt.type = filterType;
-    flt.Q.value = filterQ;
-    flt.frequency.setValueAtTime(Math.max(40, filterFreq), now);
-    if (filterEnd > 0 && filterEnd !== filterFreq) {
-      flt.frequency.exponentialRampToValueAtTime(Math.max(40, filterEnd), now + dur);
-    }
+    flt.type = 'lowpass';
+    flt.frequency.setValueAtTime(lpStart, now);
+    flt.frequency.exponentialRampToValueAtTime(Math.max(55, lpEnd), now + dur);
 
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(Math.max(0.0002, gain), now + Math.min(attack, dur * 0.35));
+    g.gain.linearRampToValueAtTime(gain, now + 0.012);
     g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
+    const cleanupNodes = [src, flt, g];
     src.connect(flt);
     flt.connect(g);
-    this._connectOutput(ctx, g, pan, wet);
-    src.start(now, offset, dur + 0.03);
+    let out = g;
+    if (pan && Math.abs(pan) > 0.04 && typeof ctx.createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.value = Math.max(-0.62, Math.min(0.62, pan));
+      g.connect(panner);
+      out = panner;
+      cleanupNodes.push(panner);
+    }
+    out.connect(this._dryBus);
+    if (echo && this._echoSend) out.connect(this._echoSend);
+
+    this._activeVoices++;
+    src.onended = () => {
+      this._activeVoices = Math.max(0, this._activeVoices - 1);
+      for (const n of cleanupNodes) {
+        try { n.disconnect(); } catch { /* ignore */ }
+      }
+    };
+    src.start(now, 0, Math.min(this._softNoiseBuf.duration, dur + 0.02));
   }
 
-  // Punchy impact / war-drum sub thump
-  _drum({ freq = 130, endFreq = 38, dur = 0.22, gain = 0.18, delay = 0, snap = 0.08, pan = 0, wet = 0.25 }) {
-    this._voice({ freq, endFreq, dur, type: 'sine', gain, delay, attack: 0.004, pan, wet });
-    if (snap > 0) {
-      this._noise({
-        warm: false,
-        dur: 0.038,
-        gain: snap,
-        delay,
-        attack: 0.002,
-        filterType: 'bandpass',
-        filterFreq: 1450,
-        filterEnd: 420,
-        filterQ: 1.2,
-        pan,
-        wet: wet * 0.6,
-      });
-    }
+  // Tight Warcraft / Auto-Chess physical membrane thump
+  _thump({ freq = 180, endFreq = 46, dur = 0.11, gain = 0.14, delay = 0, pan = 0, echo = false }) {
+    this._tone({ freq, endFreq, dur, type: 'sine', gain, delay, attack: 0.003, pan, echo });
+    this._tone({ freq: freq * 1.6, endFreq: endFreq * 1.4, dur: dur * 0.55, type: 'triangle', gain: gain * 0.36, delay, attack: 0.002, lpFreq: 900, pan });
   }
 
   // Backwards-compatible tone helper
   tone(freq, endFreq, dur, type = 'triangle', gainVal = 0.08, delay = 0) {
-    this._voice({ freq, endFreq, dur, type, gain: gainVal, delay });
+    this._tone({ freq, endFreq, dur, type, gain: gainVal, delay });
   }
 
-  // ==================== UI & PROGRESSION SFX ====================
+  // ==================== 1. TACTILE FANTASY UI & COLLECTION SFX ====================
 
-  // Crisp tactile carved-stone & brass tick (replaces harsh retro beep)
+  // Crisp carved-rune & wooden tabletop tap (Hearthstone / Warcraft style — zero static!)
   click() {
-    if (!this._canPlay('click', 35)) return;
-    this._noise({
-      warm: false, dur: 0.022, gain: 0.06, attack: 0.002,
-      filterType: 'bandpass', filterFreq: this._jitter(1950, 0.08), filterQ: 2.2, wet: 0.08,
-    });
-    this._voice({
-      freq: this._jitter(440, 0.05), endFreq: 270, dur: 0.035,
-      type: 'triangle', gain: 0.042, attack: 0.003, filterFreq: 1200, wet: 0.08,
-    });
+    if (!this._canPlay('click', 32, true)) return;
+    const f = this._jitter(590, 0.035);
+    this._tone({ freq: f, endFreq: f * 0.58, dur: 0.036, type: 'sine', gain: 0.068, attack: 0.002, essential: true });
+    this._tone({ freq: f * 2.05, endFreq: f * 1.15, dur: 0.022, type: 'triangle', gain: 0.028, attack: 0.002, essential: true });
   }
 
+  // Gentle mystical crystal-pluck when selecting a wild or owned spirit on the battlefield
+  selectUnit() {
+    if (!this._canPlay('select_unit', 55, true)) return;
+    const f = this._jitter(880.0, 0.025);
+    this._tone({ freq: f, dur: 0.085, type: 'sine', gain: 0.052, attack: 0.003, essential: true });
+    this._tone({ freq: f * 1.498, dur: 0.12, type: 'sine', gain: 0.036, delay: 0.028, attack: 0.003, echo: true, essential: true });
+  }
+
+  // Addictive Creature Contract Seal & Lock-In Chime (Capsule snap -> double crystal wobble -> bright Soul-Pact Triad!)
   catchOk() {
-    this._noise({ warm: false, dur: 0.05, gain: 0.07, filterType: 'bandpass', filterFreq: 1600, filterEnd: 3200, wet: 0.25 });
-    this._voice({ freq: 523.25, endFreq: 659.25, dur: 0.14, type: 'triangle', gain: 0.09, delay: 0.01, filterFreq: 2600, wet: 0.35 });
-    this._voice({ freq: 783.99, endFreq: 1046.5, dur: 0.24, type: 'sine', gain: 0.095, delay: 0.09, wet: 0.45 });
+    if (!this._canPlay('catch_ok', 70, true)) return;
+    // 1. Soul-seal snap
+    this._tone({ freq: 740, endFreq: 1174.66, dur: 0.065, type: 'triangle', gain: 0.075, attack: 0.003, essential: true });
+    // 2. Rewarding RPG Major Triad Bell Lock-in (D5 -> F#5 -> A5 -> D6)
+    const chime = [587.33, 739.99, 880.0, 1174.66];
+    chime.forEach((f, i) => {
+      this._tone({
+        freq: f,
+        dur: i === 3 ? 0.28 : 0.16,
+        type: i === 3 ? 'sine' : 'triangle',
+        gain: i === 3 ? 0.095 : 0.072,
+        delay: 0.045 + i * 0.048,
+        attack: 0.004,
+        lpFreq: 3600,
+        echo: i >= 2,
+        essential: true,
+      });
+    });
   }
 
+  // Clear springy bounce-off when gold is insufficient or spirit breaks free
   catchFail() {
-    this._voice({ freq: 210, endFreq: 118, dur: 0.18, type: 'triangle', gain: 0.09, filterFreq: 520, wet: 0.2 });
-    this._noise({ warm: true, dur: 0.14, gain: 0.08, delay: 0.04, filterType: 'lowpass', filterFreq: 420, wet: 0.15 });
+    if (!this._canPlay('catch_fail', 90, true)) return;
+    this._tone({ freq: 370, endFreq: 220, dur: 0.10, type: 'triangle', gain: 0.075, lpFreq: 1100, essential: true });
+    this._tone({ freq: 246.94, endFreq: 146.83, dur: 0.15, type: 'sine', gain: 0.08, delay: 0.075, essential: true });
   }
 
+  // Classic RPG Level-Up / Evolution Celesta Arpeggio
   evolve() {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((f, i) => {
-      this._voice({
-        freq: f, endFreq: f * 1.005, dur: 0.24 + i * 0.05,
-        type: i < 2 ? 'triangle' : 'sine', gain: 0.085, delay: i * 0.065,
-        filterFreq: 3200, wet: 0.48,
-      });
-    });
-    this._noise({
-      warm: false, dur: 0.26, gain: 0.05, delay: 0.05,
-      filterType: 'bandpass', filterFreq: 2400, filterEnd: 5200, filterQ: 2.0, wet: 0.5,
-    });
-  }
-
-  megaEvolve() {
-    // Cinematic Dark-Fantasy Awakening: deep impact + majestic chord + cosmic shimmer!
-    this._drum({ freq: 110, endFreq: 32, dur: 0.45, gain: 0.22, snap: 0.06, wet: 0.55 });
-    this._noise({
-      warm: true, dur: 0.48, gain: 0.12, delay: 0.02, attack: 0.08,
-      filterType: 'bandpass', filterFreq: 320, filterEnd: 2400, filterQ: 1.3, wet: 0.65,
-    });
-    const chord = [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5];
-    chord.forEach((f, i) => {
-      this._voice({
-        freq: f, endFreq: f * 1.008, dur: 0.52 + i * 0.06,
-        type: i < 2 ? 'sawtooth' : 'triangle', gain: i < 2 ? 0.055 : 0.075,
-        delay: 0.06 + i * 0.065, attack: 0.02, filterFreq: 1800 + i * 450, wet: 0.68,
-      });
-    });
-  }
-
-  relicOrb() {
+    if (!this._canPlay('evolve', 80, true)) return;
     const notes = [587.33, 739.99, 880.0, 1174.66];
     notes.forEach((f, i) => {
-      this._voice({ freq: f, dur: 0.26, type: 'sine', gain: 0.085, delay: i * 0.07, wet: 0.55 });
-      this._voice({ freq: f * 2, dur: 0.16, type: 'triangle', gain: 0.032, delay: i * 0.07 + 0.01, wet: 0.55 });
+      this._tone({
+        freq: f, dur: 0.22 + i * 0.05, type: 'triangle',
+        gain: 0.082, delay: i * 0.058, attack: 0.006, lpFreq: 3400, echo: true, essential: true,
+      });
+      this._tone({
+        freq: f * 2, dur: 0.14, type: 'sine',
+        gain: 0.026, delay: i * 0.058 + 0.008, attack: 0.006, echo: true, essential: true,
+      });
     });
   }
 
+  // Majestic Ancient Altar MEGA Awakening Fanfare!
+  megaEvolve() {
+    if (!this._canPlay('mega', 160, true)) return;
+    this._thump({ freq: 115, endFreq: 34, dur: 0.36, gain: 0.22, echo: true });
+    const chord = [293.66, 440.0, 587.33, 739.99, 880.0, 1174.66];
+    chord.forEach((f, i) => {
+      this._tone({
+        freq: f, endFreq: f * 1.004, dur: 0.45 + i * 0.06,
+        type: i < 2 ? 'sawtooth' : 'triangle',
+        gain: i < 2 ? 0.052 : 0.078,
+        delay: 0.04 + i * 0.055,
+        attack: 0.014,
+        lpFreq: 1900 + i * 420,
+        echo: true,
+        essential: true,
+      });
+    });
+  }
+
+  // Hidden Mystic Egg Discovery Celesta Shimmer
+  relicOrb() {
+    const notes = [659.25, 830.61, 987.77, 1318.51, 1661.22];
+    notes.forEach((f, i) => {
+      this._tone({ freq: f, dur: 0.24, type: 'sine', gain: 0.08, delay: i * 0.055, echo: true, essential: true });
+      this._tone({ freq: f * 1.5, dur: 0.14, type: 'triangle', gain: 0.025, delay: i * 0.055 + 0.01, echo: true });
+    });
+  }
+
+  // Crisp RPG Gold Coin Pouch Clink
   sell() {
-    this._voice({ freq: 1318.5, dur: 0.08, type: 'sine', gain: 0.06, wet: 0.25 });
-    this._voice({ freq: 1760.0, dur: 0.12, type: 'sine', gain: 0.055, delay: 0.055, wet: 0.3 });
+    if (!this._canPlay('sell', 70, true)) return;
+    this._tone({ freq: 1567.98, dur: 0.075, type: 'sine', gain: 0.065, attack: 0.002, essential: true });
+    this._tone({ freq: 2093.0, dur: 0.14, type: 'sine', gain: 0.07, delay: 0.05, attack: 0.002, echo: true, essential: true });
   }
 
   coin() {
-    if (!this._canPlay('coin', 110)) return;
-    const f = this._jitter(2093, 0.05);
-    this._voice({ freq: f, dur: 0.075, type: 'sine', gain: 0.036, attack: 0.003, wet: 0.28 });
-    this._voice({ freq: f * 1.5, dur: 0.06, type: 'sine', gain: 0.022, delay: 0.02, attack: 0.003, wet: 0.28 });
+    if (!this._canPlay('coin', 120)) return;
+    const f = this._jitter(1975.53, 0.03);
+    this._tone({ freq: f, dur: 0.065, type: 'sine', gain: 0.042, attack: 0.002 });
+    this._tone({ freq: f * 1.335, dur: 0.095, type: 'sine', gain: 0.034, delay: 0.032, attack: 0.002 });
   }
 
-  // ==================== BATTLE HORNS, BOSS & TACTICAL CUES ====================
+  // Warm sanctuary harp fourth + bright gold chime when clearing a wave with 0 leaks!
+  perfectDefense() {
+    if (!this._canPlay('perfect_def', 400, true)) return;
+    [587.33, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+      this._tone({ freq: f, dur: 0.22, type: 'sine', gain: 0.062, delay: i * 0.055, attack: 0.005, echo: true, essential: true });
+    });
+  }
 
-  // Orchestral Dark-Fantasy Brass War Horn + Kettle War Drum!
+  // ==================== 2. WAR HORNS, BOSS BELLS & TACTICAL BUFFS ====================
+
+  // Heroic Warcraft-Style Brass Battle Horn Fifth (D3 -> A3) + Double War Drum!
   waveHorn() {
-    this._drum({ freq: 96, endFreq: 38, dur: 0.36, gain: 0.20, snap: 0.05, wet: 0.48 });
-    this._drum({ freq: 88, endFreq: 36, dur: 0.42, gain: 0.16, delay: 0.18, snap: 0.04, wet: 0.52 });
-    const brass = [
-      { f: 146.83, g: 0.068, d: 0.04 },
-      { f: 147.6,  g: 0.052, d: 0.04 }, // subtle warm brass chorus detune
-      { f: 220.0,  g: 0.058, d: 0.12 },
-      { f: 293.66, g: 0.042, d: 0.18 },
-    ];
-    for (const b of brass) {
-      this._voice({
-        freq: b.f, endFreq: b.f * 0.992, dur: 0.68, type: 'sawtooth',
-        gain: b.g, delay: b.d, attack: 0.08,
-        filterType: 'lowpass', filterFreq: 380, filterEnd: 920, filterQ: 1.5, wet: 0.6,
-      });
-    }
+    if (!this._canPlay('wave_horn', 350, true)) return;
+    this._thump({ freq: 108, endFreq: 40, dur: 0.26, gain: 0.19, echo: true });
+    this._thump({ freq: 98, endFreq: 38, dur: 0.30, gain: 0.17, delay: 0.16, echo: true });
+    // Warm filtered brass horn fifth
+    this._tone({ freq: 146.83, endFreq: 146.2, dur: 0.52, type: 'sawtooth', gain: 0.068, delay: 0.04, attack: 0.06, lpFreq: 640, echo: true, essential: true });
+    this._tone({ freq: 220.0, endFreq: 221.0, dur: 0.58, type: 'sawtooth', gain: 0.062, delay: 0.16, attack: 0.07, lpFreq: 860, echo: true, essential: true });
+    this._tone({ freq: 293.66, dur: 0.48, type: 'triangle', gain: 0.055, delay: 0.20, attack: 0.06, lpFreq: 1200, echo: true });
   }
 
-  // Ominous Wave 10+ Boss Arrival: Double War Drum + Deep Abyssal Horn!
+  // Ominous Wave 10+ Abyssal Sanctuary Bell & Heartbeat War Drums!
   bossWarning() {
-    if (!this._canPlay('boss_warn', 600)) return;
-    this._drum({ freq: 84, endFreq: 30, dur: 0.42, gain: 0.24, delay: 0, snap: 0.05, wet: 0.62 });
-    this._drum({ freq: 78, endFreq: 28, dur: 0.52, gain: 0.26, delay: 0.24, snap: 0.06, wet: 0.65 });
-    this._voice({
-      freq: 73.42, endFreq: 69.3, dur: 0.95, type: 'sawtooth', gain: 0.085, delay: 0.12, attack: 0.12,
-      filterType: 'lowpass', filterFreq: 240, filterEnd: 540, filterQ: 1.8, wet: 0.72,
-    });
-    this._voice({
-      freq: 110.0, endFreq: 103.8, dur: 0.88, type: 'sawtooth', gain: 0.065, delay: 0.18, attack: 0.12,
-      filterType: 'lowpass', filterFreq: 310, filterEnd: 620, filterQ: 1.4, wet: 0.72,
-    });
+    if (!this._canPlay('boss_warn', 600, true)) return;
+    this._thump({ freq: 92, endFreq: 30, dur: 0.36, gain: 0.24, delay: 0, echo: true });
+    this._thump({ freq: 86, endFreq: 28, dur: 0.42, gain: 0.25, delay: 0.24, echo: true });
+    // Dark bronze temple bell partials (D3 + Ab3 + D4)
+    this._tone({ freq: 146.83, endFreq: 144.0, dur: 0.85, type: 'triangle', gain: 0.095, delay: 0.08, attack: 0.01, lpFreq: 900, echo: true, essential: true });
+    this._tone({ freq: 207.65, endFreq: 204.0, dur: 0.78, type: 'sine', gain: 0.072, delay: 0.08, attack: 0.01, echo: true, essential: true });
+    this._tone({ freq: 293.66, endFreq: 289.0, dur: 0.68, type: 'sine', gain: 0.05, delay: 0.09, attack: 0.01, echo: true });
   }
 
+  // Uplifting Team Attack-Speed Rally Fife & Drum
   hasteHorn() {
-    if (!this._canPlay('haste', 450)) return;
-    this._voice({
-      freq: 392.0, endFreq: 394, dur: 0.18, type: 'sawtooth', gain: 0.042,
-      attack: 0.025, filterFreq: 1350, wet: 0.42,
-    });
-    this._voice({
-      freq: 587.33, endFreq: 590, dur: 0.28, type: 'sawtooth', gain: 0.048,
-      delay: 0.11, attack: 0.025, filterFreq: 1650, wet: 0.48,
-    });
+    if (!this._canPlay('haste', 480)) return;
+    this._thump({ freq: 145, endFreq: 58, dur: 0.12, gain: 0.10 });
+    this._tone({ freq: 440.0, dur: 0.14, type: 'triangle', gain: 0.052, attack: 0.012, lpFreq: 1800, echo: true });
+    this._tone({ freq: 587.33, dur: 0.22, type: 'triangle', gain: 0.058, delay: 0.09, attack: 0.012, lpFreq: 2100, echo: true });
   }
 
+  // Emerald Sanctuary Harp Healing Triad (G5 -> B5 -> D6)
   healChime() {
-    if (!this._canPlay('heal', 260)) return;
-    const base = this._jitter(523.25, 0.04);
-    this._voice({ freq: base, dur: 0.16, type: 'sine', gain: 0.042, attack: 0.01, wet: 0.45 });
-    this._voice({ freq: base * 1.25, dur: 0.18, type: 'sine', gain: 0.038, delay: 0.045, attack: 0.01, wet: 0.48 });
-    this._voice({ freq: base * 1.5, dur: 0.22, type: 'triangle', gain: 0.034, delay: 0.09, attack: 0.01, wet: 0.5 });
+    if (!this._canPlay('heal', 280)) return;
+    const base = this._jitter(783.99, 0.025);
+    this._tone({ freq: base, dur: 0.15, type: 'sine', gain: 0.046, attack: 0.008, echo: true });
+    this._tone({ freq: base * 1.25, dur: 0.17, type: 'sine', gain: 0.042, delay: 0.045, attack: 0.008, echo: true });
+    this._tone({ freq: base * 1.5, dur: 0.22, type: 'sine', gain: 0.038, delay: 0.09, attack: 0.008, echo: true });
   }
 
+  // Defense Line Breach Warning Pulse
   leak() {
-    if (!this._canPlay('leak', 140)) return;
-    this._drum({ freq: 145, endFreq: 48, dur: 0.28, gain: 0.18, snap: 0.04, wet: 0.35 });
-    this._voice({
-      freq: 196, endFreq: 118, dur: 0.28, type: 'sawtooth', gain: 0.068,
-      filterType: 'lowpass', filterFreq: 680, filterEnd: 240, wet: 0.35,
-    });
+    if (!this._canPlay('leak', 160, true)) return;
+    this._thump({ freq: 150, endFreq: 44, dur: 0.22, gain: 0.18 });
+    this._tone({ freq: 261.63, endFreq: 155.56, dur: 0.24, type: 'sawtooth', gain: 0.068, lpFreq: 720, essential: true });
   }
 
+  // Deep Siege Explosion (Self-Destruct Golem / Boss Death)
   boom(pan = 0) {
-    if (!this._canPlay('boom', 120)) return;
-    this._drum({ freq: 120, endFreq: 26, dur: 0.48, gain: 0.26, snap: 0.11, pan, wet: 0.55 });
-    this._noise({
-      warm: true, dur: 0.46, gain: 0.22, attack: 0.005,
-      filterType: 'lowpass', filterFreq: 1150, filterEnd: 140, filterQ: 1.0, pan, wet: 0.55,
-    });
-    this._noise({
-      warm: false, dur: 0.12, gain: 0.11, attack: 0.002,
-      filterType: 'bandpass', filterFreq: 2200, filterEnd: 600, pan, wet: 0.3,
-    });
+    if (!this._canPlay('boom', 140, true)) return;
+    this._thump({ freq: 128, endFreq: 28, dur: 0.38, gain: 0.24, pan, echo: true });
+    this._warmRumble({ dur: 0.36, gain: 0.16, lpStart: 520, lpEnd: 95, pan, echo: true });
   }
 
-  // ==================== VISCERAL LAYERED COMBAT & ELEMENTAL FOLEY ====================
+  // ==================== 3. CLEAN, PUNCHY AUTO-BATTLER COMBAT SFX ====================
 
-  // Crisp melee sword/claw swipe + physical hit thump
+  // Meaty Warcraft/Auto-Chess Melee Hit (tight membrane thwack + crisp blade transient — zero static!)
   meleeSlash(heavy = false, pan = 0) {
-    if (!this._canPlay('melee', 75)) return;
-    this._noise({
-      warm: false,
-      dur: heavy ? 0.085 : 0.058,
-      gain: heavy ? 0.105 : 0.082,
-      attack: 0.003,
-      filterType: 'bandpass',
-      filterFreq: this._jitter(heavy ? 1450 : 2350, 0.1),
-      filterEnd: heavy ? 420 : 720,
-      filterQ: 1.6,
+    if (!this._canPlay('melee', 85)) return;
+    this._thump({
+      freq: this._jitter(heavy ? 162 : 225, 0.07),
+      endFreq: heavy ? 42 : 62,
+      dur: heavy ? 0.125 : 0.085,
+      gain: heavy ? 0.145 : 0.105,
       pan,
-      wet: 0.18,
     });
-    this._drum({
-      freq: this._jitter(heavy ? 128 : 168, 0.08),
-      endFreq: heavy ? 38 : 56,
-      dur: heavy ? 0.14 : 0.085,
-      gain: heavy ? 0.145 : 0.095,
-      snap: 0.03,
+    this._tone({
+      freq: this._jitter(heavy ? 920 : 1280, 0.08),
+      endFreq: heavy ? 290 : 420,
+      dur: 0.038,
+      type: 'triangle',
+      gain: heavy ? 0.048 : 0.038,
+      attack: 0.002,
+      lpFreq: 2400,
       pan,
-      wet: 0.16,
     });
   }
 
-  // Soft projectile launch whoosh (keeps ranged fire audible without clutter)
+  // Subtle Nimble Bowstring / Mana Bolt Pluck (clean & quiet so 10 ranged units feel rhythmic!)
   rangedCast(school = 'normal', pan = 0) {
-    if (!this._canPlay('cast', 130)) return;
-    if (school === 'fire' || school === 'dragon') {
-      this._noise({ warm: true, dur: 0.08, gain: 0.065, filterType: 'bandpass', filterFreq: 760, filterEnd: 340, pan, wet: 0.2 });
-    } else if (school === 'ice') {
-      this._voice({ freq: this._jitter(1720, 0.07), endFreq: 2350, dur: 0.055, type: 'sine', gain: 0.028, pan, wet: 0.25 });
+    if (!this._canPlay('cast', 140)) return;
+    if (school === 'ice') {
+      this._tone({ freq: this._jitter(1560, 0.05), endFreq: 2080, dur: 0.045, type: 'sine', gain: 0.026, attack: 0.003, pan });
     } else if (school === 'psychic' || school === 'poison') {
-      this._voice({ freq: this._jitter(520, 0.08), endFreq: 780, dur: 0.07, type: 'sine', gain: 0.03, pan, wet: 0.3 });
+      this._tone({ freq: this._jitter(540, 0.06), endFreq: 760, dur: 0.055, type: 'sine', gain: 0.028, attack: 0.004, pan });
+    } else if (school === 'fire' || school === 'dragon') {
+      this._tone({ freq: this._jitter(320, 0.06), endFreq: 165, dur: 0.06, type: 'triangle', gain: 0.036, lpFreq: 900, pan });
     } else {
-      this._noise({ warm: false, dur: 0.048, gain: 0.048, filterType: 'bandpass', filterFreq: 1950, filterEnd: 920, filterQ: 2.0, pan, wet: 0.14 });
+      this._tone({ freq: this._jitter(820, 0.06), endFreq: 390, dur: 0.04, type: 'triangle', gain: 0.032, attack: 0.002, lpFreq: 1800, pan });
     }
   }
 
-  // Metallic shield clank when Shield HP absorbs damage
+  // Solid Knight Bronze Shield Clang
   shieldBlock(pan = 0) {
-    if (!this._canPlay('shield', 110)) return;
-    const base = this._jitter(660, 0.06);
-    this._voice({ freq: base, endFreq: base * 0.94, dur: 0.11, type: 'triangle', gain: 0.062, attack: 0.002, pan, wet: 0.32 });
-    this._voice({ freq: base * 1.56, endFreq: base * 1.48, dur: 0.09, type: 'sine', gain: 0.045, attack: 0.002, pan, wet: 0.35 });
-    this._noise({ warm: false, dur: 0.03, gain: 0.075, attack: 0.001, filterType: 'highpass', filterFreq: 2800, pan, wet: 0.2 });
+    if (!this._canPlay('shield', 120)) return;
+    const f = this._jitter(540, 0.05);
+    this._tone({ freq: f, endFreq: f * 0.94, dur: 0.095, type: 'triangle', gain: 0.065, attack: 0.002, pan });
+    this._tone({ freq: f * 1.62, endFreq: f * 1.54, dur: 0.08, type: 'sine', gain: 0.048, attack: 0.002, pan });
   }
 
-  // Satisfying Crit / 200% Elemental Counter impact accent
+  // Classic Warcraft / TFT Critical Strike Metallic Blade-Ring!
   critHit(isCounter = false, pan = 0) {
     if (!this._canPlay('crit', 115)) return;
-    this._drum({ freq: this._jitter(148, 0.06), endFreq: 40, dur: 0.16, gain: 0.15, snap: 0.07, pan, wet: 0.24 });
-    const ring = this._jitter(isCounter ? 1560 : 1240, 0.06);
-    this._voice({ freq: ring, endFreq: ring * 0.88, dur: 0.14, type: 'triangle', gain: 0.052, attack: 0.003, pan, wet: 0.38 });
+    this._thump({ freq: this._jitter(175, 0.05), endFreq: 44, dur: 0.14, gain: 0.155, pan });
+    const ring = this._jitter(isCounter ? 1396.91 : 1174.66, 0.04);
+    this._tone({ freq: ring, endFreq: ring * 1.25, dur: 0.12, type: 'triangle', gain: 0.058, attack: 0.002, lpFreq: 3600, pan, echo: isCounter });
     if (isCounter) {
-      this._voice({ freq: ring * 1.5, dur: 0.15, type: 'sine', gain: 0.036, delay: 0.02, pan, wet: 0.42 });
+      this._tone({ freq: ring * 1.5, dur: 0.13, type: 'sine', gain: 0.038, delay: 0.022, attack: 0.002, pan, echo: true });
     }
   }
 
-  // Crystalline Ice Freeze Snap & Shatter!
+  // Pure Frost-Crystal Bell Shatter
   freezeSnap(pan = 0) {
-    if (!this._canPlay('freeze', 95)) return;
-    const f1 = this._jitter(1760, 0.06);
-    this._noise({ warm: false, dur: 0.055, gain: 0.075, attack: 0.002, filterType: 'highpass', filterFreq: 4400, pan, wet: 0.35 });
-    this._voice({ freq: f1, endFreq: f1 * 1.32, dur: 0.11, type: 'sine', gain: 0.048, attack: 0.003, pan, wet: 0.45 });
-    this._voice({ freq: f1 * 1.5, endFreq: f1 * 1.12, dur: 0.16, type: 'triangle', gain: 0.038, delay: 0.028, pan, wet: 0.48 });
+    if (!this._canPlay('freeze', 105)) return;
+    const f = this._jitter(1760, 0.05);
+    this._tone({ freq: f, endFreq: f * 1.33, dur: 0.095, type: 'sine', gain: 0.05, attack: 0.002, pan, echo: true });
+    this._tone({ freq: f * 1.5, endFreq: f * 1.18, dur: 0.13, type: 'sine', gain: 0.038, delay: 0.024, attack: 0.002, pan, echo: true });
   }
 
-  // Warm Sweeping Furnace Heatwave (Fire Spirit Global Burn — atmospheric, zero harsh buzz)
+  // Cozy Deep Magma Pulse (Fire Spirit AoE Burn — warm sub-mid pulse, ZERO static hiss!)
   burnPulse() {
-    if (!this._canPlay('burn', 260)) return;
-    this._noise({
-      warm: true, dur: 0.30, gain: 0.10, attack: 0.045,
-      filterType: 'bandpass', filterFreq: 260, filterEnd: 680, filterQ: 1.4, wet: 0.4,
-    });
-    this._noise({
-      warm: false, dur: 0.14, gain: 0.035, delay: 0.04,
-      filterType: 'bandpass', filterFreq: 2800, filterEnd: 1400, filterQ: 2.2, wet: 0.3,
-    });
-    this._voice({
-      freq: this._jitter(115, 0.06), endFreq: 74, dur: 0.28, type: 'triangle',
-      gain: 0.055, attack: 0.03, filterFreq: 340, wet: 0.35,
-    });
+    if (!this._canPlay('burn', 300)) return;
+    const f = this._jitter(138, 0.05);
+    this._tone({ freq: f, endFreq: 68, dur: 0.22, type: 'sine', gain: 0.075, attack: 0.025 });
+    this._tone({ freq: f * 1.5, endFreq: 96, dur: 0.18, type: 'triangle', gain: 0.036, attack: 0.025, lpFreq: 480 });
   }
 
-  // Subtle dark-vapor defeat puff (or boss death shatter!)
+  // Subtle Soul-Pop on Unit Defeat (or Boss Collapse!)
   unitDefeat(isBoss = false, pan = 0) {
     if (isBoss) {
       this.boom(pan);
       this.megaEvolve();
       return;
     }
-    if (!this._canPlay('defeat', 135)) return;
-    this._noise({
-      warm: true, dur: 0.11, gain: 0.065, attack: 0.005,
-      filterType: 'bandpass', filterFreq: 520, filterEnd: 160, filterQ: 1.1, pan, wet: 0.28,
-    });
+    if (!this._canPlay('defeat', 140)) return;
+    this._tone({ freq: this._jitter(210, 0.07), endFreq: 74, dur: 0.085, type: 'sine', gain: 0.065, attack: 0.004, pan });
   }
 
-  // Signature Multi-Layered Elemental Combat SFX (all 8 elements + Ultimates!)
+  // Distinct RPG Elemental Magic Impacts for all 8 Schools + Signature Ultimates!
   elementHit(school, isUlt = false, pan = 0) {
     const key = isUlt ? `ult_${school}` : `hit_${school}`;
-    if (!this._canPlay(key, isUlt ? 85 : 105)) return;
-    const v = isUlt ? 1.45 : 1.0;
+    if (!this._canPlay(key, isUlt ? 90 : 115)) return;
+    const v = isUlt ? 1.38 : 1.0;
 
     if (school === 'fire' || school === 'dragon') {
-      this._noise({
-        warm: true, dur: isUlt ? 0.34 : 0.16, gain: 0.125 * v, attack: 0.008,
-        filterType: 'bandpass', filterFreq: this._jitter(isUlt ? 1050 : 840, 0.08), filterEnd: 210, filterQ: 1.2, pan, wet: isUlt ? 0.45 : 0.25,
-      });
-      this._voice({
-        freq: this._jitter(isUlt ? 175 : 155, 0.07), endFreq: 54, dur: isUlt ? 0.3 : 0.14,
-        type: 'sawtooth', gain: 0.055 * v, filterType: 'lowpass', filterFreq: 520, filterEnd: 160, pan, wet: 0.3,
-      });
-      if (isUlt) this._drum({ freq: 112, endFreq: 32, dur: 0.34, gain: 0.19, delay: 0.02, snap: 0.06, pan, wet: 0.48 });
-    } else if (school === 'ice') {
-      const f = this._jitter(1480, 0.07);
-      this._noise({
-        warm: false, dur: isUlt ? 0.18 : 0.065, gain: 0.068 * v, attack: 0.002,
-        filterType: 'highpass', filterFreq: 3800, pan, wet: 0.38,
-      });
-      this._voice({ freq: f, endFreq: f * 1.38, dur: isUlt ? 0.22 : 0.10, type: 'sine', gain: 0.046 * v, pan, wet: 0.42 });
-      this._voice({ freq: f * 1.5, endFreq: f * 0.95, dur: isUlt ? 0.26 : 0.12, type: 'triangle', gain: 0.036 * v, delay: 0.025, pan, wet: 0.45 });
-      if (isUlt) this._drum({ freq: 118, endFreq: 42, dur: 0.24, gain: 0.13, pan, wet: 0.45 });
+      // Fireball punch + warm low ember thump
+      this._thump({ freq: this._jitter(isUlt ? 150 : 195, 0.06), endFreq: isUlt ? 36 : 52, dur: isUlt ? 0.26 : 0.13, gain: 0.135 * v, pan, echo: isUlt });
+      this._tone({ freq: this._jitter(340, 0.06), endFreq: 105, dur: isUlt ? 0.24 : 0.12, type: 'sawtooth', gain: 0.045 * v, lpFreq: 680, pan });
+      if (isUlt) this._warmRumble({ dur: 0.28, gain: 0.12, lpStart: 520, lpEnd: 110, pan, echo: true });
     } else if (school === 'lightning') {
-      this._noise({
-        warm: false, dur: isUlt ? 0.14 : 0.048, gain: 0.095 * v, attack: 0.002,
-        filterType: 'bandpass', filterFreq: this._jitter(3400, 0.1), filterEnd: 920, filterQ: 2.2, pan, wet: 0.26,
-      });
-      this._voice({
-        freq: this._jitter(860, 0.1), endFreq: 210, dur: 0.075, type: 'sawtooth',
-        gain: 0.042 * v, filterType: 'lowpass', filterFreq: 2400, pan, wet: 0.24,
-      });
+      // Snappy FM/zig-zag electric arc zap + thunder punch on Ultimate
+      const f = this._jitter(1480, 0.08);
+      this._tone({ freq: f, midFreq: 420, endFreq: 960, dur: 0.065, type: 'sawtooth', gain: 0.048 * v, attack: 0.002, lpFreq: 2900, pan });
+      this._tone({ freq: f * 0.65, endFreq: 185, dur: 0.075, type: 'triangle', gain: 0.052 * v, attack: 0.002, pan });
       if (isUlt) {
-        this._noise({
-          warm: true, dur: 0.42, gain: 0.16, delay: 0.04, attack: 0.012,
-          filterType: 'lowpass', filterFreq: 440, filterEnd: 95, pan, wet: 0.58,
-        });
-        this._drum({ freq: 98, endFreq: 30, dur: 0.36, gain: 0.18, delay: 0.03, snap: 0.05, pan, wet: 0.55 });
+        this._thump({ freq: 118, endFreq: 32, dur: 0.30, gain: 0.19, delay: 0.02, pan, echo: true });
+        this._warmRumble({ dur: 0.30, gain: 0.12, delay: 0.03, lpStart: 420, lpEnd: 90, pan, echo: true });
       }
+    } else if (school === 'ice') {
+      // Pure crystalline frost bell harmonics
+      const f = this._jitter(1567.98, 0.05);
+      this._tone({ freq: f, endFreq: f * 1.25, dur: isUlt ? 0.18 : 0.095, type: 'sine', gain: 0.048 * v, attack: 0.002, pan, echo: isUlt });
+      this._tone({ freq: f * 1.498, endFreq: f * 1.12, dur: isUlt ? 0.22 : 0.11, type: 'triangle', gain: 0.036 * v, delay: 0.02, attack: 0.002, lpFreq: 3800, pan, echo: isUlt });
+      if (isUlt) this._thump({ freq: 135, endFreq: 46, dur: 0.20, gain: 0.13, pan });
     } else if (school === 'water') {
-      this._noise({
-        warm: false, dur: isUlt ? 0.32 : 0.14, gain: 0.09 * v, attack: 0.01,
-        filterType: 'bandpass', filterFreq: 540, filterEnd: isUlt ? 1680 : 1280, filterQ: 3.2, pan, wet: 0.34,
-      });
-      this._voice({
-        freq: this._jitter(380, 0.08), endFreq: 690, dur: isUlt ? 0.22 : 0.11,
-        type: 'sine', gain: 0.045 * v, pan, wet: 0.32,
-      });
-      if (isUlt) this._drum({ freq: 110, endFreq: 44, dur: 0.25, gain: 0.12, pan, wet: 0.42 });
+      // Liquid tidal droplet sweep
+      const f = this._jitter(330, 0.06);
+      this._tone({ freq: f, endFreq: f * 2.35, dur: isUlt ? 0.17 : 0.095, type: 'sine', gain: 0.055 * v, attack: 0.005, pan, echo: isUlt });
+      this._tone({ freq: f * 1.5, endFreq: f * 2.9, dur: isUlt ? 0.14 : 0.08, type: 'sine', gain: 0.032 * v, delay: 0.022, attack: 0.005, pan });
+      if (isUlt) this._thump({ freq: 122, endFreq: 44, dur: 0.22, gain: 0.13, pan });
     } else if (school === 'fighter') {
-      this._drum({
-        freq: this._jitter(isUlt ? 124 : 148, 0.07), endFreq: isUlt ? 30 : 42,
-        dur: isUlt ? 0.34 : 0.15, gain: 0.15 * v, snap: 0.065 * v, pan, wet: isUlt ? 0.45 : 0.2,
-      });
-      this._noise({
-        warm: true, dur: isUlt ? 0.28 : 0.10, gain: 0.10 * v,
-        filterType: 'bandpass', filterFreq: 540, filterEnd: 130, pan, wet: 0.28,
-      });
+      // Heavy rock/steel warhammer slam + anvil overtone
+      this._thump({ freq: this._jitter(152, 0.06), endFreq: isUlt ? 32 : 42, dur: isUlt ? 0.28 : 0.14, gain: 0.15 * v, pan, echo: isUlt });
+      this._tone({ freq: this._jitter(690, 0.05), endFreq: 440, dur: 0.075, type: 'triangle', gain: 0.042 * v, attack: 0.002, pan });
     } else if (school === 'psychic') {
-      const f = this._jitter(290, 0.06);
-      this._voice({ freq: f, endFreq: f * 0.55, dur: isUlt ? 0.38 : 0.18, type: 'sine', gain: 0.062 * v, attack: 0.018, pan, wet: 0.55 });
-      this._voice({ freq: f * 1.022, endFreq: f * 0.58, dur: isUlt ? 0.36 : 0.17, type: 'triangle', gain: 0.042 * v, attack: 0.02, filterFreq: 1400, pan, wet: 0.55 });
-      if (isUlt) {
-        this._voice({ freq: f * 3.5, endFreq: f * 1.8, dur: 0.32, type: 'sine', gain: 0.036, delay: 0.03, pan, wet: 0.62 });
-      }
+      // Mystical dual-chorus void pulse
+      const f = this._jitter(311.13, 0.05);
+      this._tone({ freq: f, endFreq: f * 0.56, dur: isUlt ? 0.30 : 0.15, type: 'sine', gain: 0.058 * v, attack: 0.012, pan, echo: true });
+      this._tone({ freq: f * 1.018, endFreq: f * 0.58, dur: isUlt ? 0.28 : 0.14, type: 'triangle', gain: 0.038 * v, attack: 0.014, lpFreq: 1400, pan, echo: true });
     } else if (school === 'poison') {
-      this._noise({
-        warm: false, dur: isUlt ? 0.30 : 0.14, gain: 0.078 * v,
-        filterType: 'bandpass', filterFreq: 2600, filterEnd: 920, filterQ: 3.4, pan, wet: 0.32,
-      });
-      this._voice({ freq: this._jitter(240, 0.08), endFreq: 145, dur: 0.14, type: 'triangle', gain: 0.045 * v, filterFreq: 680, pan, wet: 0.28 });
+      // Alchemical venom bubble pop
+      const f = this._jitter(280, 0.07);
+      this._tone({ freq: f, midFreq: f * 1.85, endFreq: f * 0.78, dur: isUlt ? 0.18 : 0.10, type: 'sine', gain: 0.054 * v, attack: 0.004, pan });
     } else if (school === 'grass') {
-      this._noise({
-        warm: false, dur: isUlt ? 0.20 : 0.085, gain: 0.072 * v,
-        filterType: 'bandpass', filterFreq: 1750, filterEnd: 720, filterQ: 1.8, pan, wet: 0.25,
-      });
-      this._voice({ freq: this._jitter(460, 0.07), endFreq: 740, dur: 0.12, type: 'triangle', gain: 0.04 * v, pan, wet: 0.32 });
+      // Snappy razor-vine whip
+      const f = this._jitter(660, 0.06);
+      this._tone({ freq: f, endFreq: 220, dur: isUlt ? 0.13 : 0.075, type: 'triangle', gain: 0.052 * v, attack: 0.002, lpFreq: 2200, pan });
+      this._thump({ freq: 175, endFreq: 62, dur: 0.08, gain: 0.08 * v, pan });
     } else {
       this.meleeSlash(isUlt, pan);
     }
   }
 
+  // Triumphant Wave Victory Fanfare (D4 - F#4 - A4 - D5)
   victoryFanfare() {
+    if (!this._canPlay('victory', 500, true)) return;
     const fanfare = [
-      { f: 392.0, d: 0.0, len: 0.22 },
-      { f: 523.25, d: 0.14, len: 0.24 },
-      { f: 659.25, d: 0.28, len: 0.26 },
-      { f: 783.99, d: 0.42, len: 0.65 },
-      { f: 1046.5, d: 0.46, len: 0.72 },
+      { f: 440.0,   d: 0.00, len: 0.18 },
+      { f: 587.33,  d: 0.12, len: 0.20 },
+      { f: 739.99,  d: 0.24, len: 0.22 },
+      { f: 880.0,   d: 0.36, len: 0.52 },
+      { f: 1174.66, d: 0.38, len: 0.58 },
     ];
-    this._drum({ freq: 105, endFreq: 38, dur: 0.38, gain: 0.2, delay: 0.42, wet: 0.5 });
+    this._thump({ freq: 112, endFreq: 40, dur: 0.32, gain: 0.18, delay: 0.36, echo: true });
     for (const n of fanfare) {
-      this._voice({ freq: n.f, dur: n.len, type: 'triangle', gain: 0.095, delay: n.d, attack: 0.015, filterFreq: 2800, wet: 0.6 });
+      this._tone({ freq: n.f, dur: n.len, type: 'triangle', gain: 0.085, delay: n.d, attack: 0.012, lpFreq: 3000, echo: true, essential: true });
     }
   }
 
+  // Solemn Sanctuary Defeat Bell Toll
   defeatToll() {
-    this._drum({ freq: 78, endFreq: 28, dur: 0.6, gain: 0.22, wet: 0.65 });
-    this._voice({ freq: 220.0, endFreq: 196.0, dur: 0.7, type: 'triangle', gain: 0.08, delay: 0.08, filterFreq: 900, wet: 0.65 });
-    this._voice({ freq: 164.8, endFreq: 146.8, dur: 0.85, type: 'sine', gain: 0.085, delay: 0.26, wet: 0.7 });
+    if (!this._canPlay('defeat_toll', 500, true)) return;
+    this._thump({ freq: 84, endFreq: 28, dur: 0.50, gain: 0.20, echo: true });
+    this._tone({ freq: 220.0, endFreq: 214.0, dur: 0.60, type: 'triangle', gain: 0.078, delay: 0.06, lpFreq: 950, echo: true, essential: true });
+    this._tone({ freq: 146.83, endFreq: 142.0, dur: 0.78, type: 'sine', gain: 0.085, delay: 0.24, echo: true, essential: true });
   }
 }
 

@@ -89,8 +89,8 @@ export class GameSimulation {
     this.initPrepSec = pTiming.initPrep;
     this.wavePrepSec = pTiming.wavePrep + this.altarBonusSec;
 
-    this.combatTimeScale = 0.66;
-    this.combatDmgScale = 0.78;
+    this.combatTimeScale = 0.62;
+    this.combatDmgScale = 0.74;
 
     // Central Plaza Hexagram Boss invades ALL alive players' own arenas starting Wave 10!
     this.bossUnlockWave = 10;
@@ -101,7 +101,7 @@ export class GameSimulation {
       this.incomeCapWave = 30;
       this.interestPct = 3;
     } else if (this.config.mode === 'duel') {
-      this.startGold = 320;
+      this.startGold = 350;
       this.startWilds = 16;
       this.incomeCapWave = 50;
       this.interestPct = 5;
@@ -187,6 +187,8 @@ export class GameSimulation {
       floatTexts: [],
       pendingEggUnits: [],
       waveBountyEarned: 0,
+      leakedThisWave: 0,
+      cleanStreak: 0,
       waveStats: new Map(),
     };
     this._spawnWildsForPlayer(p, this.startWilds, isHuman);
@@ -1151,9 +1153,9 @@ export class GameSimulation {
       this.timer -= simDt;
       this._updateCombat(simDt);
       this._hudDirtyTimer += rawDt;
-      if (this._hudDirtyTimer >= 0.35) {
+      if (this._hudDirtyTimer >= 0.45) {
         this._hudDirtyTimer = 0;
-        if (this.cb.onHudDirty) this.cb.onHudDirty();
+        if (this.cb.onHudDirty) this.cb.onHudDirty(true);
       }
       const anyEnemiesLeft = this.players.some(p => !p.dead && p.enemies.length > 0);
       if (!anyEnemiesLeft || this.timer <= 0) {
@@ -1186,6 +1188,7 @@ export class GameSimulation {
       p.projectiles = [];
       p.hazards = [];
       p.waveBountyEarned = 0;
+      p.leakedThisWave = 0;
       p.waveStats = new Map();
     }
 
@@ -1334,9 +1337,16 @@ export class GameSimulation {
 
   _updateCombat(dt) {
     const humanDone = this.human.dead || this.human.enemies.length === 0;
+    this._aiSimAccum = (this._aiSimAccum || 0) + dt;
+    const runAiStep = this._aiSimAccum >= 0.032;
+    const aiDt = runAiStep ? this._aiSimAccum : 0;
+    if (runAiStep) this._aiSimAccum = 0;
+
     for (const p of this.players) {
       if (p.dead) continue;
-      const laneDt = (!p.isHuman && humanDone) ? Math.min(0.08, dt * 2.2) : dt;
+      if (!p.isHuman && !runAiStep) continue;
+      const baseDt = p.isHuman ? dt : aiDt;
+      const laneDt = (!p.isHuman && humanDone) ? Math.min(0.11, baseDt * 2.2) : Math.min(0.08, baseDt);
 
       for (let i = p.hazards.length - 1; i >= 0; i--) {
         const hz = p.hazards[i];
@@ -1533,6 +1543,7 @@ export class GameSimulation {
           u.leaked = true;
           const lifeLoss = u.isPlazaBoss ? (u.leakLives || 3) : 1;
           lanePlayer.lives = Math.max(0, lanePlayer.lives - lifeLoss);
+          lanePlayer.leakedThisWave = (lanePlayer.leakedThisWave || 0) + lifeLoss;
           if (lanePlayer.isHuman) {
             sfx.leak();
             if (u.isPlazaBoss && this.cb.onShake) this.cb.onShake(10);
@@ -2384,12 +2395,12 @@ export class GameSimulation {
               this._broadcast(`🏆 成功守住！【${u.title || uDef.name}】被你的军团斩杀，赢得 +${reward}G${bonusStr}！`);
             }
           } else {
-            const cap = 110 + this.wave * 28;
+            const cap = 110 + this.wave * 26;
             if (lanePlayer.isHuman) {
               sfx.unitDefeat(false, Math.max(-0.65, Math.min(0.65, (u.x - 300) / 240)));
             }
             if (lanePlayer.waveBountyEarned < cap) {
-              const bounty = uDef.isMega ? 20 : (uDef.isMaxNormal ? 10 : (uDef.stage >= 2 ? 5 : 2));
+              const bounty = uDef.isMega ? 24 : (uDef.isMaxNormal ? 12 : (uDef.stage >= 2 ? 6 : 3));
               lanePlayer.gold += bounty;
               lanePlayer.waveBountyEarned += bounty;
               if (lanePlayer.isHuman) {
@@ -2541,6 +2552,18 @@ export class GameSimulation {
       const incomeScale = Math.min(10, 0.75 + this.wave * 0.55);
       const waveIncome = Math.round(this.config.income * incomeScale);
       if (underCap) p.gold += waveIncome;
+
+      let cleanBonus = 0;
+      if ((p.leakedThisWave || 0) === 0 && p.owned.length > 0) {
+        p.cleanStreak = (p.cleanStreak || 0) + 1;
+        cleanBonus = 15 + Math.min(20, p.cleanStreak * 5);
+        p.gold += cleanBonus;
+        if (p.isHuman) p._lastCleanBonus = cleanBonus;
+      } else {
+        p.cleanStreak = 0;
+        if (p.isHuman) p._lastCleanBonus = 0;
+      }
+
       const interest = Math.floor((p.gold * this.interestPct) / 100);
       p.gold += interest;
       if (p.isHuman) this.totalInterestEarned += interest;
@@ -2560,6 +2583,12 @@ export class GameSimulation {
       sfx.victoryFanfare();
       if (this.cb.onGameOver) this.cb.onGameOver(true, 1);
       return;
+    }
+
+    const humanCleanBonus = this.human._lastCleanBonus || 0;
+    this.human._lastCleanBonus = 0;
+    if (humanCleanBonus > 0) {
+      sfx.perfectDefense();
     }
 
     this.wave++;
@@ -2588,9 +2617,10 @@ export class GameSimulation {
       const incomeMsg = settledWave <= this.incomeCapWave
         ? `+${settledIncome}G`
         : `停薪期`;
+      const cleanMsg = humanCleanBonus > 0 ? ` · 🛡完美防守+${humanCleanBonus}G` : '';
       const eggMsg = this.config.hunt ? ' · 神秘灵蛋已藏匿全图' : '';
       const bossHint = this.wave === this.bossUnlockWave - 1 ? ' · 下波起魔窟霸主降临!' : '';
-      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg} · 7座石台已轮换${eggMsg}${bossHint}${mvpText}`);
+      this._broadcast(`✔ 第${this.wave - 1}波结算 ${incomeMsg}${cleanMsg} · 7座石台已轮换${eggMsg}${bossHint}${mvpText}`);
     }
 
     if (this.cb.onPhaseChange) this.cb.onPhaseChange('prep');
